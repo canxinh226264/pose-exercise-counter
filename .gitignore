@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+
+# Video thử riêng và video đầu ra (dung lượng lớn)
+input.mp4
+output_pose.mp4
+
+# Báo cáo, tệp Word/PDF và tệp khóa tạm của Word
+*.docx
+*.pdf
+~$*
