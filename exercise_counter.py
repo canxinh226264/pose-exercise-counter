@@ -1,4 +1,6 @@
-"""Nhan dien va dem push-up / squat qua webcam hoac file video bang MediaPipe Pose Landmarker.
+"""Nhan dien va dem 5 dong tac tap qua webcam hoac file video bang MediaPipe Pose Landmarker.
+
+Dong tac:     push-up, squat, nhay dang tay chan, nang cao dui, gap bung
 
 Chay webcam:  python exercise_counter.py
 Chay video:   python exercise_counter.py --video duong_dan.mp4   (bo trong duong dan = chon file)
@@ -49,14 +51,39 @@ L_ANKLE, R_ANKLE = 27, 28
 ELBOW_JOINTS = [(L_SHOULDER, L_ELBOW, L_WRIST), (R_SHOULDER, R_ELBOW, R_WRIST)]
 KNEE_JOINTS = [(L_HIP, L_KNEE, L_ANKLE), (R_HIP, R_KNEE, R_ANKLE)]
 HIP_JOINTS = [(L_SHOULDER, L_HIP, L_KNEE), (R_SHOULDER, R_HIP, R_KNEE)]
+LEGS = [25, 26, 27, 28, 29, 30, 31, 32]        # tu goi den mui chan, xen ke trai - phai
+OTHER_LEGS = [26, 25, 28, 27, 30, 29, 32, 31]  # cung cac diem do nhung cua chan ben kia
+
+EXERCISES = {  # khoa dung trong code va labels.csv: (ten khi dem, nhan khi dang tap)
+    "pushup": ("Push-ups", "PUSH-UP"),
+    "squat": ("Squats", "SQUAT"),
+    "jack": ("Jumping jacks", "JUMPING JACK"),
+    "highknee": ("High knees", "HIGH KNEES"),
+    "situp": ("Sit-ups", "SIT-UP"),
+}
+POSTURES = {  # tu the: (nhan khi chua tap, cac dong tac duoc dem trong tu the do)
+    "UPRIGHT": ("STANDING - READY", ("squat", "jack", "highknee")),
+    "PLANK": ("PLANK - READY", ("pushup",)),
+    "FLOOR": ("ON FLOOR - READY", ("situp",)),
+    "UNKNOWN": ("NEED FULL BODY", ()),
+}
 
 KNEE_TOP, KNEE_BOTTOM = 160.0, 110.0
 ELBOW_TOP, ELBOW_BOTTOM = 155.0, 100.0
 SQUAT_FULL_DROP = 0.35
 PUSHUP_FULL_DROP = 0.45
+JACK_ARMS = (-0.35, 0.25)   # co tay cao hon vai bao nhieu met: tu luc buong den luc gio qua dau
+JACK_LEGS = (0.30, 0.60)    # hai co chan cach nhau bao nhieu met theo chieu ngang
+THIGH_LIFT = (0.10, 0.50)   # dui nang len: 0 = thong xuong, 1 = nam ngang (chenh lech giua 2 chan)
+FOOT_LIFT = (0.05, 0.25)    # ban chan nhac cao hon chan kia bao nhieu met
+SITUP_TOP, SITUP_BOTTOM = 70.0, 25.0
 REP_TOP, REP_START, REP_BOTTOM = 0.20, 0.35, 0.75
+SWAP_SPEED = 4.0            # ca hai chan nhanh hon muc nay (met/giay) thi xet xem co bi doi nham trai/phai
 MIN_REP_SECONDS = 0.4
+MIN_FAST_REP_SECONDS = 0.12  # rieng nhay dang tay chan va nang cao dui, von nhanh hon han
+MIN_REST_SECONDS = 0.15     # cung mot chan ma nghi ngan hon muc nay thi la mot lan nang bi nhieu cat doi
 PLANK_ENTER, PLANK_EXIT = 0.50, 0.30
+FLOOR_ENTER, FLOOR_EXIT = 0.50, 0.30
 POSTURE_TAU_SECONDS = 0.25
 HOLD_SECONDS = 1.5
 ACTIVE_LABEL_SECONDS = 3.0
@@ -115,7 +142,7 @@ class TopTracker:
 
     def drop_ratio(self, value, t):
         """Tra ve ty le da tut xuong so voi dinh: 0 = o dinh, 0.3 = thap hon dinh 30%."""
-        value = max(value, 1.0)
+        value = max(value, 0.01)
         if self.top is None:
             self.top = value
         else:
@@ -128,16 +155,18 @@ class TopTracker:
 class RepCounter:
     """May trang thai dem 1 rep: TOP -> DOWN -> BOTTOM -> TOP."""
 
-    def __init__(self):
+    def __init__(self, min_seconds=MIN_REP_SECONDS, min_rest=0.0):
+        self.min_seconds, self.min_rest = min_seconds, min_rest
         self.count = 0
-        self.last_rep_time = self.partial_time = -1e9
+        self.last_rep_time = self.partial_time = self.end_time = -1e9
         self.start_time = 0.0
         self.restart()
 
     def restart(self):
-        self.state = "WAIT_TOP"
+        self.state, self.progress = "WAIT_TOP", 0.0
 
     def update(self, progress, t):
+        self.progress = progress
         if self.state == "WAIT_TOP":
             if progress <= REP_TOP:
                 self.state = "TOP"
@@ -151,12 +180,50 @@ class RepCounter:
                 self.state, self.partial_time = "TOP", t
         elif self.state == "BOTTOM" and progress <= REP_TOP:
             self.state = "TOP"
-            if t - self.start_time >= MIN_REP_SECONDS:
+            rested = self.start_time - self.end_time >= self.min_rest
+            self.end_time = t
+            if rested and t - self.start_time >= self.min_seconds:
                 self.count += 1
                 self.last_rep_time = t
 
+    def in_rep(self):
+        return self.state in ("DOWN", "BOTTOM")
+
     def is_active(self, t):
-        return self.state in ("DOWN", "BOTTOM") or t - self.last_rep_time < ACTIVE_LABEL_SECONDS
+        return self.in_rep() or t - self.last_rep_time < ACTIVE_LABEL_SECONDS
+
+
+class TwoSideCounter:
+    """Dem rieng tung chan (nang cao dui): so rep la tong cua hai ben."""
+
+    def __init__(self, min_seconds, min_rest):
+        self.sides = RepCounter(min_seconds, min_rest), RepCounter(min_seconds, min_rest)
+
+    def restart(self):
+        for side in self.sides:
+            side.restart()
+
+    def update(self, progress, t):
+        for side, value in zip(self.sides, progress):
+            side.update(value, t)
+
+    def in_rep(self):
+        return any(side.in_rep() for side in self.sides)
+
+    def is_active(self, t):
+        return any(side.is_active(t) for side in self.sides)
+
+    @property
+    def count(self):
+        return sum(side.count for side in self.sides)
+
+    @property
+    def last_rep_time(self):
+        return max(side.last_rep_time for side in self.sides)
+
+    @property
+    def progress(self):
+        return max(side.progress for side in self.sides)
 
 
 @dataclass
@@ -174,9 +241,13 @@ class Metrics:
     elbow: float
     torso: float         # do nghieng than: 0 = dung thang, 90 = nam ngang
     plank_score: float   # 0..1: muc do giong tu the chong day
-    hip_height: float    # khoang cach doc co chan - hong (pixel)
-    arm_gap: float       # khoang cach doc co tay - vai (pixel)
-    legs_visible: bool
+    floor_score: float   # 0..1: muc do giong dang nam ngua / ngoi tren san, co goi
+    jack: float          # 0..1: 0 = khep chan buong tay, 1 = dang chan gio tay qua dau
+    thighs: tuple        # (trai, phai), moi ben 0..1: muc nang dui cua chan do
+    hip_height: float    # khoang cach doc chan tru - hong (met, da bu khoang cach toi camera)
+    arm_gap: float       # khoang cach doc co tay - vai (met, da bu khoang cach toi camera)
+    knees_visible: bool
+    legs_visible: bool   # thay ca goi lan co chan cua it nhat mot ben
 
 
 def mean_point(points, a, b):
@@ -192,6 +263,22 @@ def fused_angle(pose, side_weight, joints):
         angles.append(side_weight * angle_2d + (1.0 - side_weight) * angle_3d)
         weights.append(min(pose.vis[a], pose.vis[b], pose.vis[c]) ** 2 + 1e-3)
     return float(np.average(angles, weights=weights))
+
+
+def legs_swapped(raw, last_raw, smooth, dt):
+    """MediaPipe doi nham chan trai/phai: hai chan nhay xa trong 1 khung hinh, ma doi cheo lai thi khop hon han."""
+    def distance(points, previous):
+        return np.linalg.norm(points[:, :2] - previous[LEGS, :2], axis=1).mean()
+    jumped = distance(raw[LEGS], last_raw) > SWAP_SPEED * dt * pixels_per_meter(raw[:, :2], raw[:, 2:])
+    return jumped and distance(raw[OTHER_LEGS], smooth) < 0.5 * distance(raw[LEGS], smooth)
+
+
+def pixels_per_meter(image, world):
+    """Nguoi trong anh lon bao nhieu pixel moi met; lai gan camera thi tang, ra xa thi giam."""
+    body_px, body_m = image[L_SHOULDER:], world[L_SHOULDER:, :2]
+    spread_px = np.linalg.norm(body_px - body_px.mean(axis=0))
+    spread_m = np.linalg.norm(body_m - body_m.mean(axis=0))
+    return max(spread_px / (spread_m + 1e-6), 1e-6)
 
 
 def compute_metrics(pose, frame_height):
@@ -225,12 +312,31 @@ def compute_metrics(pose, frame_height):
     body_line = ramp(hip, 100.0, 130.0)
     plank_score = (0.40 * torso_flat + 0.25 * hands_on_floor + 0.35 * body_flat) * (0.4 + 0.6 * body_line)
 
-    legs_visible = any(
-        min(vis[knee_id], vis[ankle_id]) >= 0.35 and image[knee_id][1] < frame_height
-        for knee_id, ankle_id in ((L_KNEE, L_ANKLE), (R_KNEE, R_ANKLE))
+    knees = [vis[knee_id] >= 0.35 and image[knee_id][1] < frame_height for knee_id in (L_KNEE, R_KNEE)]
+    ankles = [vis[ankle_id] >= 0.35 for ankle_id in (L_ANKLE, R_ANKLE)]
+    legs_visible = any(knee_ok and ankle_ok for knee_ok, ankle_ok in zip(knees, ankles))
+    unit = pixels_per_meter(image, world)
+
+    # Do cao cua tung diem so voi hong (met, so duong = cao hon hong), tron 2D/3D theo huong nhin.
+    level = side_weight * (hip_y - image[:, 1]) / unit - (1.0 - side_weight) * world[:, 1]
+    knees_above_hip = ramp(min(level[L_KNEE], level[R_KNEE]), 0.0, 0.15)
+    hip_near_floor = ramp(-min(level[L_ANKLE], level[R_ANKLE]), 0.30, 0.15)
+    floor_score = knees_above_hip * hip_near_floor
+
+    arms_up = min(level[L_WRIST] - level[L_SHOULDER], level[R_WRIST] - level[R_SHOULDER])
+    legs_apart = abs(np.dot(world[R_ANKLE] - world[L_ANKLE], across)) / (np.linalg.norm(across) + 1e-6)
+    jack = (ramp(arms_up, *JACK_ARMS) + ramp(legs_apart, *JACK_LEGS)) / 2.0
+
+    left_thigh, right_thigh = (
+        1.0 - (level[hip_id] - level[knee_id]) / (np.linalg.norm(world[hip_id] - world[knee_id]) + 1e-6)
+        for hip_id, knee_id in ((L_HIP, L_KNEE), (R_HIP, R_KNEE))
     )
-    return Metrics(yaw, side_weight, knee, elbow, torso, plank_score,
-                   float(ankle_y - hip_y), float(hand_y - shoulder_y), legs_visible)
+    thigh_gap, foot_gap = left_thigh - right_thigh, level[L_ANKLE] - level[R_ANKLE]
+    thighs = (min(ramp(thigh_gap, *THIGH_LIFT), ramp(foot_gap, *FOOT_LIFT)),
+              min(ramp(-thigh_gap, *THIGH_LIFT), ramp(-foot_gap, *FOOT_LIFT)))
+
+    return Metrics(yaw, side_weight, knee, elbow, torso, plank_score, floor_score, jack, thighs,
+                   float((foot_y - hip_y) / unit), float((hand_y - shoulder_y) / unit), any(knees), legs_visible)
 
 
 class ExerciseAnalyzer:
@@ -238,42 +344,68 @@ class ExerciseAnalyzer:
 
     def __init__(self):
         self.filter = OneEuroFilter()
-        self.squat, self.pushup = RepCounter(), RepCounter()
         self.hip_top, self.arm_top = TopTracker(), TopTracker()
-        self.pose = self.metrics = None
-        self.plank_avg = None
+        self.pose = self.metrics = self.last_raw = None
+        self.plank_avg = self.floor_avg = None
         self.posture = "UNKNOWN"
-        self.progress = 0.0
         self.last_seen = 0.0
         self.tracking_lost = False
+        self.reset_counts()
 
     def reset_counts(self):
-        self.squat, self.pushup = RepCounter(), RepCounter()
+        self.counters = {name: RepCounter() for name in EXERCISES}
+        self.counters["jack"] = RepCounter(MIN_FAST_REP_SECONDS)
+        self.counters["highknee"] = TwoSideCounter(MIN_FAST_REP_SECONDS, MIN_REST_SECONDS)
+
+    def counts(self):
+        return {name: counter.count for name, counter in self.counters.items()}
+
+    def summary(self):
+        return " | ".join(f"{EXERCISES[name][0]}: {count}" for name, count in self.counts().items())
+
+    def current(self, t):
+        """Dong tac dang tap (hoac vua tap xong) trong tu the hien tai; None neu chua tap gi."""
+        active = [name for name in POSTURES[self.posture][1] if self.counters[name].is_active(t)]
+        return max(active, default=None,
+                   key=lambda name: (self.counters[name].last_rep_time, self.counters[name].progress))
+
+    def progress(self, t):
+        names = [self.current(t)] if self.current(t) else POSTURES[self.posture][1]
+        return max((self.counters[name].progress for name in names), default=0.0)
 
     def _extract_pose(self, result, width, height, t):
         raw = np.array(
             [[p.x * width / height, p.y, w.x, w.y, w.z]
              for p, w in zip(result.pose_landmarks[0], result.pose_world_landmarks[0])]
         )
-        smooth = self.filter(raw, t)
         vis = np.array([min(p.visibility, p.presence) for p in result.pose_landmarks[0]])
+        if self.last_raw is not None and legs_swapped(raw, self.last_raw, self.filter.value, t - self.filter.time):
+            raw[LEGS], vis[LEGS] = raw[OTHER_LEGS], vis[OTHER_LEGS]
+        self.last_raw = raw
+        smooth = self.filter(raw, t)
         return Pose(smooth[:, :2] * height, smooth[:, 2:].copy(), vis)
 
     def _update_posture(self, metrics, dt):
         if self.plank_avg is None:
-            self.plank_avg = metrics.plank_score
+            self.plank_avg, self.floor_avg = metrics.plank_score, metrics.floor_score
         else:
             alpha = 1.0 - np.exp(-dt / POSTURE_TAU_SECONDS)
             self.plank_avg += alpha * (metrics.plank_score - self.plank_avg)
+            self.floor_avg += alpha * (metrics.floor_score - self.floor_avg)
 
         previous = self.posture
-        if self.plank_avg >= PLANK_ENTER:
+        if self.floor_avg >= (FLOOR_EXIT if previous == "FLOOR" else FLOOR_ENTER):
+            self.posture = "FLOOR"
+        elif self.plank_avg >= PLANK_ENTER:
             self.posture = "PLANK"
         elif self.plank_avg <= PLANK_EXIT or previous != "PLANK":
-            self.posture = "UPRIGHT" if metrics.legs_visible else "UNKNOWN"
+            # Dang tap do ma co chan ra khoi khung: con thay goi thi van cho hoan tat rep do.
+            in_rep = self.counters["squat"].in_rep() or self.counters["highknee"].in_rep()
+            finishing_rep = previous == "UPRIGHT" and in_rep and metrics.knees_visible
+            self.posture = "UPRIGHT" if metrics.legs_visible or finishing_rep else "UNKNOWN"
         if self.posture != previous:
-            self.squat.restart()
-            self.pushup.restart()
+            for counter in self.counters.values():
+                counter.restart()
             self.hip_top.reset()
             self.arm_top.reset()
 
@@ -286,24 +418,28 @@ class ExerciseAnalyzer:
         if self.posture == "UPRIGHT":
             by_angle = ramp(metrics.knee, KNEE_TOP, KNEE_BOTTOM)
             by_drop = ramp(self.hip_top.drop_ratio(metrics.hip_height, t), 0.0, SQUAT_FULL_DROP)
-            counter = self.squat
+            by_angle = min(by_angle, by_drop + 0.5)  # gap goi ma hong khong ha (nang dui) thi khong phai squat
+            progress = {"squat": angle_weight * by_angle + (1.0 - angle_weight) * by_drop,
+                        "jack": metrics.jack, "highknee": metrics.thighs}
         elif self.posture == "PLANK":
             by_angle = ramp(metrics.elbow, ELBOW_TOP, ELBOW_BOTTOM)
             by_drop = ramp(self.arm_top.drop_ratio(metrics.arm_gap, t), 0.0, PUSHUP_FULL_DROP)
-            counter = self.pushup
+            progress = {"pushup": angle_weight * by_angle + (1.0 - angle_weight) * by_drop}
+        elif self.posture == "FLOOR":
+            progress = {"situp": ramp(metrics.torso, SITUP_TOP, SITUP_BOTTOM)}
         else:
-            self.progress = 0.0
             return
-        self.progress = angle_weight * by_angle + (1.0 - angle_weight) * by_drop
-        counter.update(self.progress, t)
+        for name, value in progress.items():
+            self.counters[name].update(value, t)
+        if self.posture == "UPRIGHT" and max(metrics.thighs) >= REP_BOTTOM:
+            self.counters["squat"].restart()  # dang nhac mot chan len thi khong phai squat
 
     def update(self, result, width, height, t):
         if not result.pose_landmarks:
             self.tracking_lost = True
             if t - self.last_seen > HOLD_SECONDS:
-                self.pose = self.metrics = self.plank_avg = None
+                self.pose = self.metrics = self.last_raw = self.plank_avg = self.floor_avg = None
                 self.posture = "UNKNOWN"
-                self.progress = 0.0
                 self.filter.reset()
             return
         dt = t - self.last_seen
@@ -317,15 +453,10 @@ class ExerciseAnalyzer:
     def label(self, t):
         if self.pose is None:
             return "NO PERSON", (0, 0, 255)
-        if self.posture == "PLANK":
-            if self.pushup.is_active(t):
-                return "PUSH-UP", (0, 255, 0)
-            return "PLANK - READY", (0, 220, 255)
-        if self.posture == "UPRIGHT":
-            if self.squat.is_active(t):
-                return "SQUAT", (0, 255, 0)
-            return "STANDING - READY", (0, 220, 255)
-        return "NEED FULL BODY", (0, 165, 255)
+        name = self.current(t)
+        if name:
+            return EXERCISES[name][1], (0, 255, 0)
+        return POSTURES[self.posture][0], (0, 165, 255) if self.posture == "UNKNOWN" else (0, 220, 255)
 
 
 def draw_skeleton(frame, pose):
@@ -355,13 +486,13 @@ def draw_skeleton(frame, pose):
 def draw_hud(frame, analyzer, fps, t):
     """Ve bang thong tin: dong tac, huong nhin, so rep, goc khop va thanh tien trinh."""
     size = ui_scale(frame)
-    panel_w, panel_h = int(390 * size), int(290 * size)
+    panel_w, panel_h = int(390 * size), int(330 * size)
     overlay = frame.copy()
     cv2.rectangle(overlay, (0, 0), (panel_w, panel_h), (0, 0, 0), -1)
     cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)
 
-    def text(content, row, scale=0.65, color=(255, 255, 255), weight=2):
-        origin = (int(14 * size), int(row * size))
+    def text(content, row, scale=0.65, color=(255, 255, 255), weight=2, column=14):
+        origin = (int(column * size), int(row * size))
         cv2.putText(frame, content, origin, cv2.FONT_HERSHEY_SIMPLEX, scale * size, color,
                     max(1, round(weight * size)), cv2.LINE_AA)
 
@@ -376,22 +507,25 @@ def draw_hud(frame, analyzer, fps, t):
 
     text(label, 42, 1.05, label_color, 3)
     text(f"View: {view}", 78)
-    text(f"Push-ups: {analyzer.pushup.count}", 118, 0.9, (0, 255, 255), 2)
-    text(f"Squats:   {analyzer.squat.count}", 156, 0.9, (0, 255, 255), 2)
-    text(f"Knee {knee}  Elbow {elbow}  Torso {torso}", 192)
-    text(f"Progress: {analyzer.progress * 100:3.0f}%", 224)
-    bar_left, bar_top = int(190 * size), int(208 * size)
-    bar_right, bar_bottom = int(375 * size), int(226 * size)
-    bar_fill = bar_left + int((bar_right - bar_left) * analyzer.progress)
+    current, progress = analyzer.current(t), analyzer.progress(t)
+    for row, (name, count) in enumerate(analyzer.counts().items()):
+        color = (0, 255, 0) if name == current else (0, 255, 255)
+        text(EXERCISES[name][0], 112 + 28 * row, 0.75, color)
+        text(str(count), 112 + 28 * row, 0.75, color, column=250)
+    text(f"Knee {knee}  Elbow {elbow}  Torso {torso}", 254)
+    text(f"Progress: {progress * 100:3.0f}%", 280)
+    bar_left, bar_top = int(190 * size), int(264 * size)
+    bar_right, bar_bottom = int(375 * size), int(282 * size)
+    bar_fill = bar_left + int((bar_right - bar_left) * progress)
     cv2.rectangle(frame, (bar_left, bar_top), (bar_fill, bar_bottom), (0, 255, 0), -1)
     cv2.rectangle(frame, (bar_left, bar_top), (bar_right, bar_bottom), (255, 255, 255), max(1, round(size)))
-    text(f"FPS: {fps:.1f}", 256)
+    text(f"FPS: {fps:.1f}", 304)
 
-    recent_partial = max(analyzer.squat.partial_time, analyzer.pushup.partial_time)
+    shallow = [analyzer.counters[name].partial_time for name in ("squat", "pushup", "situp") if current in (name, None)]
     if analyzer.tracking_lost and analyzer.pose is not None:
-        text("Tracking lost - holding last pose", 282, 0.55, (0, 165, 255))
-    elif t - recent_partial < 1.5:
-        text("Not deep enough - rep not counted", 282, 0.55, (0, 165, 255))
+        text("Tracking lost - holding last pose", 324, 0.55, (0, 165, 255))
+    elif shallow and t - max(shallow) < 1.5:
+        text("Not deep enough - rep not counted", 324, 0.55, (0, 165, 255))
 
 
 def ui_scale(frame):
@@ -488,7 +622,7 @@ def create_landmarker(model_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Push-up and squat recognition with MediaPipe")
+    parser = argparse.ArgumentParser(description="Exercise recognition and rep counting with MediaPipe")
     parser.add_argument("--source", default="0", help="Camera index (0, 1, ...) or video file path")
     parser.add_argument("--video", nargs="?", const="", metavar="PATH",
                         help="Video mode: analyze a video file instead of the webcam (no PATH = pick a file)")
@@ -524,9 +658,9 @@ def main():
 
     analyzer = ExerciseAnalyzer()
     if is_camera:
-        window = "Push-up & Squat | R: reset | Q: quit"
+        window = "Exercise counter | R: reset | Q: quit"
     else:
-        window = "Push-up & Squat (video) | Space: pause | R: replay | Q: quit"
+        window = "Exercise counter (video) | Space: pause | R: replay | Q: quit"
     cv2.namedWindow(window, cv2.WINDOW_NORMAL)
     start_time = last_time = time.perf_counter()
     last_timestamp_ms = -1
@@ -547,8 +681,7 @@ def main():
                             print("Camera disconnected." if is_camera else "Cannot read video.")
                             break
                         ended = True
-                        print(f"End of video. Push-ups: {analyzer.pushup.count} | Squats: {analyzer.squat.count}"
-                              " - press R to replay or Q to quit.")
+                        print(f"End of video. {analyzer.summary()} - press R to replay or Q to quit.")
                     else:
                         if is_camera and not args.no_mirror:
                             frame = cv2.flip(frame, 1)
@@ -603,7 +736,7 @@ def main():
         capture.release()
         cv2.destroyAllWindows()
 
-    print(f"Push-ups: {analyzer.pushup.count} | Squats: {analyzer.squat.count}")
+    print(analyzer.summary())
 
 
 if __name__ == "__main__":
