@@ -4,7 +4,7 @@ Tài liệu này dành cho người **chưa biết gì về Python và Computer 
 
 - **Phần A:** kiến thức nền tối thiểu (Python + xử lý ảnh) để đọc được code.
 - **Phần B:** giải thích từng dòng file [pose_video.py](pose_video.py), file đơn giản, nên đọc trước.
-- **Phần C:** giải thích từng dòng file [exercise_counter.py](exercise_counter.py), chương trình đếm push-up / squat.
+- **Phần C:** giải thích từng dòng file [exercise_counter.py](exercise_counter.py), chương trình đếm 5 động tác: push-up, squat, nhảy dang tay chân, nâng cao đùi, gập bụng.
 - **Phần D:** bảng tra cứu toàn bộ thông số và tác dụng khi tăng hoặc giảm.
 - **Phần E:** bài tập nhỏ để tự thực hành.
 
@@ -16,7 +16,7 @@ Tài liệu này dành cho người **chưa biết gì về Python và Computer 
 
 ### A1. Chương trình này làm gì, nói một câu?
 
-> Lấy từng tấm ảnh từ webcam (hoặc video) → đưa cho một **mô hình AI** tên là MediaPipe → mô hình trả về vị trí **33 điểm trên cơ thể** (mũi, vai, khuỷu tay, đầu gối, …) → chương trình **tính góc** ở các khớp → dựa vào góc để biết bạn đang **squat** hay **push-up** và **đếm số lần**.
+> Lấy từng tấm ảnh từ webcam (hoặc video) → đưa cho một **mô hình AI** tên là MediaPipe → mô hình trả về vị trí **33 điểm trên cơ thể** (mũi, vai, khuỷu tay, đầu gối, …) → chương trình **tính góc** ở các khớp và đo khoảng cách → dựa vào đó để biết bạn đang tập **động tác nào** và **đếm số lần**.
 
 Không có "phép màu" nào ở phần đếm: AI chỉ làm bước tìm 33 điểm. Phần còn lại là **hình học lớp 10** (tính góc, khoảng cách) cộng với vài luật "nếu… thì…".
 
@@ -157,7 +157,7 @@ Toán tử logic: `and` (và), `or` (hoặc), `not` (phủ định), `in` (có n
 
 #### Lớp (class) và đối tượng
 
-Lớp là **bản thiết kế**; đối tượng là **sản phẩm làm ra từ bản thiết kế đó**. Ví dụ `RepCounter` là bản thiết kế "bộ đếm"; chương trình tạo 2 bộ đếm: một cho squat, một cho push-up.
+Lớp là **bản thiết kế**; đối tượng là **sản phẩm làm ra từ bản thiết kế đó**. Ví dụ `RepCounter` là bản thiết kế "bộ đếm"; chương trình tạo mỗi động tác một bộ đếm riêng.
 
 ```python
 class RepCounter:
@@ -364,7 +364,7 @@ pose_video.py
 
 ---
 
-## Phần C. File `exercise_counter.py`: nhận diện và đếm push-up / squat
+## Phần C. File `exercise_counter.py`: nhận diện và đếm động tác
 
 Cách chạy:
 
@@ -386,10 +386,13 @@ Bỏ trống đường dẫn (chỉ gõ `--video`) thì một hộp thoại hi�
 
 Hãy tưởng tượng bạn là huấn luyện viên đang nhìn một người tập. Bạn sẽ làm thế nào để đếm?
 
-1. **Nhìn tư thế:** người đang **đứng** (→ có thể là squat) hay đang **chống đẩy nằm ngang** (→ có thể là push-up)? Trong code gọi là `UPRIGHT` và `PLANK`.
-2. **Nhìn khớp quan trọng:**
+1. **Nhìn tư thế:** người đang **đứng**, đang **chống đẩy nằm ngang**, hay đang **nằm ngửa / ngồi trên sàn**? Trong code gọi là `UPRIGHT`, `PLANK` và `FLOOR`. Mỗi tư thế chỉ có vài động tác có thể xảy ra.
+2. **Nhìn bộ phận quan trọng:**
    - Squat → nhìn **đầu gối**: đứng thẳng thì góc gối gần 180°, ngồi xuống thì góc gối nhỏ lại.
    - Push-up → nhìn **khuỷu tay**: tay thẳng thì góc gần 180°, hạ người thì góc nhỏ lại.
+   - Nhảy dang tay chân → nhìn **hai cổ tay** (có cao hơn vai không) và **hai cổ chân** (có dang rộng không).
+   - Nâng cao đùi → so **hai đùi** với nhau: một bên lên cao còn bên kia thõng xuống.
+   - Gập bụng → nhìn **thân người**: nằm ngang rồi dựng lên.
 3. **Đếm một lần (rep)** khi người đi đủ một vòng: **trên → xuống thấp → lên lại trên**. Nếu xuống chưa đủ sâu mà đã lên thì không đếm.
 
 Có hai khó khăn, và phần lớn code là để giải quyết chúng:
@@ -408,9 +411,10 @@ Lật như gương (để bạn thấy mình như soi gương)
    ↓
 ExerciseAnalyzer.update():
    ├─ Làm mượt 33 điểm (OneEuroFilter)
-   ├─ Tính chỉ số (compute_metrics): hướng quay, góc gối, góc khuỷu, độ nghiêng thân, điểm plank
-   ├─ Quyết định tư thế (_update_posture): PLANK / UPRIGHT / UNKNOWN
-   └─ Tính độ sâu 0..1 và đếm rep (_update_reps → RepCounter.update)
+   ├─ Tính chỉ số (compute_metrics): hướng quay, góc gối, góc khuỷu, độ nghiêng thân, điểm plank, điểm nằm sàn,
+   │  mức dang tay chân, mức nâng đùi
+   ├─ Quyết định tư thế (_update_posture): FLOOR / PLANK / UPRIGHT / UNKNOWN
+   └─ Tính độ sâu 0..1 và đếm rep cho từng động tác (_update_reps → RepCounter.update)
    ↓
 Vẽ bảng thông tin (draw_hud) và khung xương (draw_skeleton)
    ↓
@@ -421,53 +425,59 @@ Hiển thị (video: thêm thanh tiến độ, chờ cho đúng tốc độ th�
 
 ```text
 exercise_counter.py
-├── Import thư viện                        dòng 9–18
+├── Import thư viện                        dòng 11–20
 ├── Hằng số
 │   ├── MODEL_URL, DEFAULT_MODEL,
-│   │   DEFAULT_VIDEO_DIR                  dòng 21–26
-│   ├── CONNECTIONS, LEFT/RIGHT_POINTS     dòng 28–40   (để vẽ)
-│   ├── Số thứ tự các điểm khớp            dòng 42–51
-│   └── Ngưỡng và thông số thuật toán      dòng 53–62   ★ quan trọng
-├── Hàm toán học: ramp, joint_angle        dòng 65–74
-├── class OneEuroFilter                    dòng 77–102  làm mượt dữ liệu
-├── class TopTracker                       dòng 105–125 nhớ "vị trí cao nhất"
-├── class RepCounter                       dòng 128–159 đếm rep (máy trạng thái)
-├── @dataclass Pose, Metrics               dòng 162–179 "hộp" chứa dữ liệu
-├── mean_point, fused_angle                dòng 182–194 hàm phụ trợ
-├── compute_metrics                        dòng 197–233 tính mọi chỉ số từ 33 điểm
-├── class ExerciseAnalyzer                 dòng 236–328 "bộ não": gom tất cả lại
-├── draw_skeleton, draw_hud                dòng 331–394 vẽ
-├── ui_scale, draw_video_bar               dòng 397–436 tỷ lệ chữ, thanh tiến độ video
-├── pick_video_file                        dòng 439–454 hộp thoại chọn video
+│   │   DEFAULT_VIDEO_DIR                  dòng 23–28
+│   ├── CONNECTIONS, LEFT/RIGHT_POINTS     dòng 30–42   (để vẽ)
+│   ├── Số thứ tự các điểm khớp            dòng 44–53
+│   ├── EXERCISES, POSTURES                dòng 57–69   danh sách động tác, tư thế
+│   └── Ngưỡng và thông số thuật toán      dòng 71–89   ★ quan trọng
+├── Hàm toán học: ramp, joint_angle        dòng 92–101
+├── class OneEuroFilter                    dòng 104–129  làm mượt dữ liệu
+├── class TopTracker                       dòng 132–152 nhớ "vị trí cao nhất"
+├── class RepCounter                       dòng 155–193 đếm rep (máy trạng thái)
+├── class TwoSideCounter                   dòng 196–226 đếm riêng từng chân
+├── @dataclass Pose, Metrics               dòng 229–250 "hộp" chứa dữ liệu
+├── mean_point, fused_angle                dòng 253–265 hàm phụ trợ
+├── legs_swapped                           dòng 268–273 phát hiện đổi nhầm chân trái/phải
+├── pixels_per_meter                       dòng 276–281 đổi pixel sang mét
+├── compute_metrics                        dòng 284–339 tính mọi chỉ số từ 33 điểm
+├── class ExerciseAnalyzer                 dòng 342–459 "bộ não": gom tất cả lại
+├── draw_skeleton, draw_hud                dòng 462–528 vẽ
+├── ui_scale, draw_video_bar               dòng 531–570 tỷ lệ chữ, thanh tiến độ video
+├── pick_video_file                        dòng 573–588 hộp thoại chọn video
 ├── ensure_model, open_source,
-│   create_landmarker                      dòng 457–487 chuẩn bị
-└── main()                                 dòng 490–606 vòng lặp chính
+│   create_landmarker                      dòng 591–621 chuẩn bị
+└── main()                                 dòng 624–739 vòng lặp chính
 ```
 
-### C4. Import (dòng 1–18)
+### C4. Import (dòng 1–20)
 
-Dòng 1–7 là mô tả file. Các import mới so với file trước:
+Dòng 1–8 là mô tả file. Các import mới so với file trước:
 
 | Dòng | Lệnh | Để làm gì |
 |---|---|---|
-| 10 | `from dataclasses import dataclass` | Dùng `@dataclass` để tạo lớp chứa dữ liệu |
-| 12 | `import sys` | Biết đang chạy trên hệ điều hành nào (`sys.platform`) |
-| 18 | `import numpy as np` | Tính toán vector |
+| 12 | `from dataclasses import dataclass` | Dùng `@dataclass` để tạo lớp chứa dữ liệu |
+| 14 | `import sys` | Biết đang chạy trên hệ điều hành nào (`sys.platform`) |
+| 20 | `import numpy as np` | Tính toán vector |
 
-### C5. Hằng số (dòng 21–62)
+### C5. Hằng số (dòng 23–89)
 
-**Dòng 25** — `DEFAULT_MODEL = Path(__file__).resolve().with_name("pose_landmarker_full.task")`: `__file__` là đường dẫn của chính file code này. `.with_name(...)` đổi tên file → kết quả là file mô hình **nằm cùng thư mục với code**, dù bạn chạy lệnh từ thư mục nào.
+**Dòng 27** — `DEFAULT_MODEL = Path(__file__).resolve().with_name("pose_landmarker_full.task")`: `__file__` là đường dẫn của chính file code này. `.with_name(...)` đổi tên file → kết quả là file mô hình **nằm cùng thư mục với code**, dù bạn chạy lệnh từ thư mục nào.
 
-**Dòng 28–38** — `CONNECTIONS`: giống file trước, 35 đường nối.
+**Dòng 30–40** — `CONNECTIONS`: giống file trước, 35 đường nối.
 
-**Dòng 39–40** — tập hợp các điểm bên trái và bên phải để tô màu khác nhau:
+**Dòng 41–42** — tập hợp các điểm bên trái và bên phải để tô màu khác nhau:
 - `LEFT_POINTS = {1, 2, 3, 7, 9, 11, 13, ..., 31}`
 - `RIGHT_POINTS = {4, 5, 6, 8, 10, 12, 14, ..., 32}`
 - Điểm 0 (mũi) không thuộc bên nào.
 
-**Dòng 42–47** — đặt tên dễ đọc cho số thứ tự điểm. Viết `L_KNEE` dễ hiểu hơn nhiều so với viết số `25`.
+**Dòng 44–49** — đặt tên dễ đọc cho số thứ tự điểm. Viết `L_KNEE` dễ hiểu hơn nhiều so với viết số `25`.
 
-**Dòng 49–51** — bộ ba điểm để tính góc. Góc được đo **tại điểm giữa**:
+**Dòng 54–55** — `LEGS` và `OTHER_LEGS`: 8 điểm từ gối đến mũi chân của hai bên. Hai danh sách chỉ khác nhau ở chỗ đổi trái với phải, dùng để sửa khi MediaPipe gọi nhầm tên hai chân.
+
+**Dòng 52–53** — bộ ba điểm để tính góc. Góc được đo **tại điểm giữa**:
 
 | Hằng số | Bộ ba | Góc đo tại |
 |---|---|---|
@@ -477,7 +487,7 @@ Dòng 1–7 là mô tả file. Các import mới so với file trước:
 
 Mỗi hằng số có 2 bộ: bên trái và bên phải.
 
-**Dòng 53–62** — các **thông số điều chỉnh thuật toán**. Ý nghĩa chi tiết của từng thông số có ở [Phần D](#phần-d-bảng-tra-cứu-thông-số). Tóm tắt:
+**Dòng 71–89** — các **thông số điều chỉnh thuật toán**. Ý nghĩa chi tiết của từng thông số có ở [Phần D](#phần-d-bảng-tra-cứu-thông-số). Tóm tắt:
 
 | Hằng số | Giá trị | Ý nghĩa ngắn |
 |---|---|---|
@@ -485,14 +495,21 @@ Mỗi hằng số có 2 bộ: bên trái và bên phải.
 | `ELBOW_TOP`, `ELBOW_BOTTOM` | 155°, 100° | Góc khuỷu khi tay thẳng / khi hạ người |
 | `SQUAT_FULL_DROP` | 0.35 | Hông tụt 35% chiều cao là squat đủ sâu |
 | `PUSHUP_FULL_DROP` | 0.45 | Khoảng cách vai–tay giảm 45% là push-up đủ sâu |
+| `JACK_ARMS`, `JACK_LEGS` | (-0.35, 0.25), (0.30, 0.60) | Độ cao cổ tay so với vai / khoảng cách hai cổ chân, tính bằng mét |
+| `THIGH_LIFT`, `FOOT_LIFT` | (0.10, 0.50), (0.05, 0.25) | Chênh lệch độ nâng hai đùi / hai bàn chân |
+| `SITUP_TOP`, `SITUP_BOTTOM` | 70°, 25° | Độ nghiêng thân khi nằm / khi ngồi dậy |
 | `REP_TOP`, `REP_START`, `REP_BOTTOM` | 0.20, 0.35, 0.75 | Các mốc độ sâu để đếm rep |
+| `SWAP_SPEED` | 4.0 | Cả hai chân nhanh hơn 4 m/s thì nghi là MediaPipe đổi nhầm trái/phải |
 | `MIN_REP_SECONDS` | 0.4 | Rep nhanh hơn 0,4 giây bị bỏ qua (coi là nhiễu) |
+| `MIN_FAST_REP_SECONDS` | 0.12 | Như trên, cho hai động tác nhanh: nhảy dang tay chân, nâng cao đùi |
+| `MIN_REST_SECONDS` | 0.15 | Cùng một chân nghỉ ngắn hơn mức này thì gộp hai lần nâng làm một |
 | `PLANK_ENTER`, `PLANK_EXIT` | 0.50, 0.30 | Ngưỡng vào / ra tư thế chống đẩy |
+| `FLOOR_ENTER`, `FLOOR_EXIT` | 0.50, 0.30 | Ngưỡng vào / ra tư thế trên sàn |
 | `POSTURE_TAU_SECONDS` | 0.25 | Độ "chậm" khi đổi tư thế |
 | `HOLD_SECONDS` | 1.5 | Mất dấu người bao lâu thì xóa |
-| `ACTIVE_LABEL_SECONDS` | 3.0 | Giữ nhãn "SQUAT" / "PUSH-UP" bao lâu sau rep cuối |
+| `ACTIVE_LABEL_SECONDS` | 3.0 | Giữ nhãn động tác bao lâu sau rep cuối |
 
-### C6. Hàm `ramp` (dòng 65–67): "thước đo 0 đến 1"
+### C6. Hàm `ramp` (dòng 92–94): "thước đo 0 đến 1"
 
 ```python
 def ramp(value, start, end):
@@ -511,7 +528,7 @@ Hàm này đổi một con số bất kỳ thành **một tỷ lệ từ 0 đế
 
 Công thức: `(value - start) / (end - start)` là phép **nội suy tuyến tính**, rồi `np.clip` kẹp kết quả vào [0, 1]. `start` lớn hơn `end` vẫn đúng (khi đó giá trị **giảm** thì kết quả **tăng**). Hàm này được dùng ở rất nhiều chỗ, nên hiểu nó là hiểu được phần lớn code.
 
-### C7. Hàm `joint_angle` (dòng 70–74): tính góc tại một khớp
+### C7. Hàm `joint_angle` (dòng 97–101): tính góc tại một khớp
 
 ```python
 def joint_angle(a, b, c):
@@ -534,13 +551,13 @@ def joint_angle(a, b, c):
      c (cổ chân)
 ```
 
-- Dòng 72: `u` là vector từ gối đến hông, `v` là vector từ gối đến cổ chân.
-- Dòng 73: `cos(góc) = (u · v) / (|u| × |v|)`. Cộng `1e-6` vào mẫu để **không bao giờ chia cho 0** (khi hai điểm trùng nhau).
-- Dòng 74: `arccos` ra góc theo radian → `degrees` đổi ra độ. `clip(-1, 1)` vì sai số làm tròn có thể làm cos = 1.0000001, khiến `arccos` lỗi.
+- Dòng 99: `u` là vector từ gối đến hông, `v` là vector từ gối đến cổ chân.
+- Dòng 100: `cos(góc) = (u · v) / (|u| × |v|)`. Cộng `1e-6` vào mẫu để **không bao giờ chia cho 0** (khi hai điểm trùng nhau).
+- Dòng 101: `arccos` ra góc theo radian → `degrees` đổi ra độ. `clip(-1, 1)` vì sai số làm tròn có thể làm cos = 1.0000001, khiến `arccos` lỗi.
 
 Hàm dùng được cho cả điểm 2 chiều `(x, y)` lẫn 3 chiều `(x, y, z)`.
 
-### C8. Lớp `OneEuroFilter` (dòng 77–102): làm mượt dữ liệu rung
+### C8. Lớp `OneEuroFilter` (dòng 104–129): làm mượt dữ liệu rung
 
 **Vấn đề:** dù bạn đứng yên, AI cho ra vị trí điểm hơi khác mỗi khung → khung xương rung, góc nhảy lên xuống → đếm sai.
 
@@ -552,16 +569,16 @@ Hàm dùng được cho cả điểm 2 chiều `(x, y)` lẫn 3 chiều `(x, y, 
 
 | Dòng | Code | Giải thích |
 |---|---|---|
-| 80 | `def __init__(self, min_cutoff=1.5, beta=4.0, d_cutoff=1.0)` | 3 thông số (xem bảng dưới) |
-| 82 | `self.reset()` | Đặt về trạng thái "chưa có dữ liệu" |
-| 85 | `self.value, self.speed, self.time = None, None, None` | Giá trị đã lọc, tốc độ, thời điểm lần trước |
-| 88–90 | `_alpha(cutoff, dt)` | Tính **hệ số pha trộn** `alpha` (0..1). `alpha` gần 1 → tin giá trị mới nhiều (ít mượt). `alpha` gần 0 → giữ giá trị cũ nhiều (rất mượt) |
-| 93–95 | `if self.value is None:` | Lần đầu tiên: chưa có gì để so sánh, dùng luôn giá trị thô |
-| 96 | `dt = max(t - self.time, 1e-3)` | Thời gian giữa 2 khung (tối thiểu 1 ms để tránh chia 0) |
-| 97 | `speed = (raw - self.value) / dt` | Tốc độ tức thời = quãng đường / thời gian |
-| 98 | `self.speed += alpha * (speed - self.speed)` | Làm mượt cả tốc độ |
-| 99 | `cutoff = self.min_cutoff + self.beta * np.abs(self.speed)` | **Chìa khóa**: di chuyển càng nhanh → `cutoff` càng cao → `alpha` càng lớn → bám sát giá trị mới hơn |
-| 100 | `self.value += alpha * (raw - self.value)` | Cập nhật giá trị đã lọc: tiến một phần `alpha` về phía giá trị thô |
+| 107 | `def __init__(self, min_cutoff=1.5, beta=4.0, d_cutoff=1.0)` | 3 thông số (xem bảng dưới) |
+| 109 | `self.reset()` | Đặt về trạng thái "chưa có dữ liệu" |
+| 112 | `self.value, self.speed, self.time = None, None, None` | Giá trị đã lọc, tốc độ, thời điểm lần trước |
+| 115–117 | `_alpha(cutoff, dt)` | Tính **hệ số pha trộn** `alpha` (0..1). `alpha` gần 1 → tin giá trị mới nhiều (ít mượt). `alpha` gần 0 → giữ giá trị cũ nhiều (rất mượt) |
+| 120–122 | `if self.value is None:` | Lần đầu tiên: chưa có gì để so sánh, dùng luôn giá trị thô |
+| 123 | `dt = max(t - self.time, 1e-3)` | Thời gian giữa 2 khung (tối thiểu 1 ms để tránh chia 0) |
+| 124 | `speed = (raw - self.value) / dt` | Tốc độ tức thời = quãng đường / thời gian |
+| 125 | `self.speed += alpha * (speed - self.speed)` | Làm mượt cả tốc độ |
+| 126 | `cutoff = self.min_cutoff + self.beta * np.abs(self.speed)` | **Chìa khóa**: di chuyển càng nhanh → `cutoff` càng cao → `alpha` càng lớn → bám sát giá trị mới hơn |
+| 127 | `self.value += alpha * (raw - self.value)` | Cập nhật giá trị đã lọc: tiến một phần `alpha` về phía giá trị thô |
 
 Công thức `cũ += alpha × (mới − cũ)` có nghĩa "dịch giá trị cũ về phía giá trị mới, một đoạn bằng `alpha` phần". Với `alpha = 0.3`: đi 30% quãng đường mỗi khung.
 
@@ -573,24 +590,24 @@ Thông số:
 | `beta` | 4.0 | Phản ứng nhanh hơn khi cử động | Trễ hơn khi cử động nhanh |
 | `d_cutoff` | 1.0 | Ước lượng tốc độ nhạy hơn (nhiễu hơn) | Ước lượng tốc độ mượt hơn |
 
-`def __call__` (dòng 92) cho phép gọi `self.filter(raw, t)` như gọi một hàm. Bộ lọc xử lý **cả mảng 33 × 5 số cùng lúc** (mỗi điểm có 2 tọa độ ảnh + 3 tọa độ thế giới).
+`def __call__` (dòng 119) cho phép gọi `self.filter(raw, t)` như gọi một hàm. Bộ lọc xử lý **cả mảng 33 × 5 số cùng lúc** (mỗi điểm có 2 tọa độ ảnh + 3 tọa độ thế giới).
 
-### C9. Lớp `TopTracker` (dòng 105–125): nhớ "vị trí cao nhất"
+### C9. Lớp `TopTracker` (dòng 132–152): nhớ "vị trí cao nhất"
 
 Ngoài góc khớp, chương trình còn đo **độ tụt**: ví dụ khi squat, hông đi xuống, khoảng cách từ cổ chân đến hông (theo chiều dọc ảnh) ngắn lại. Nhưng ngắn lại **so với cái gì**? So với lúc bạn đứng thẳng. `TopTracker` nhớ giá trị lớn nhất gần đây (lúc đứng thẳng) để so sánh.
 
 | Dòng | Code | Giải thích |
 |---|---|---|
-| 108 | `DECAY_PER_SECOND = 0.02` | Giá trị đỉnh giảm dần 2% mỗi giây, để thích nghi khi bạn đi xa/lại gần camera (người trông nhỏ/to đi) |
-| 118 | `value = max(value, 1.0)` | Tránh giá trị ≤ 0 gây chia cho 0 |
-| 119–120 | Lần đầu | Lấy luôn giá trị hiện tại làm đỉnh |
-| 122 | `self.top *= 1.0 - 0.02 * (thời gian trôi qua)` | Đỉnh giảm dần theo thời gian |
-| 123 | `self.top = max(self.top, value)` | Nếu giá trị mới cao hơn đỉnh → cập nhật đỉnh |
-| 125 | `return 1.0 - value / self.top` | **Tỷ lệ tụt**: 0 = đang ở đỉnh, 0.3 = thấp hơn đỉnh 30% |
+| 135 | `DECAY_PER_SECOND = 0.02` | Giá trị đỉnh giảm dần 2% mỗi giây, để một lần đo quá cao do nhiễu dần được quên đi |
+| 145 | `value = max(value, 0.01)` | Tránh giá trị ≤ 0 gây chia cho 0 |
+| 146–147 | Lần đầu | Lấy luôn giá trị hiện tại làm đỉnh |
+| 149 | `self.top *= 1.0 - 0.02 * (thời gian trôi qua)` | Đỉnh giảm dần theo thời gian |
+| 150 | `self.top = max(self.top, value)` | Nếu giá trị mới cao hơn đỉnh → cập nhật đỉnh |
+| 152 | `return 1.0 - value / self.top` | **Tỷ lệ tụt**: 0 = đang ở đỉnh, 0.3 = thấp hơn đỉnh 30% |
 
-Ví dụ: lúc đứng, hông cách cổ chân 400 pixel. Squat xuống còn 260 pixel → tụt `1 − 260/400 = 0.35` = 35%.
+Ví dụ: lúc đứng, hông cao hơn cổ chân 0,80 m. Squat xuống còn 0,52 m → tụt `1 − 0.52/0.80 = 0.35` = 35%.
 
-### C10. Lớp `RepCounter` (dòng 128–159): máy trạng thái đếm rep
+### C10. Lớp `RepCounter` (dòng 155–193): máy trạng thái đếm rep
 
 **Máy trạng thái** là một cách lập trình: chương trình luôn ở **đúng một trạng thái**, và chỉ chuyển sang trạng thái khác khi thỏa điều kiện. Giống đèn giao thông: xanh → vàng → đỏ → xanh.
 
@@ -610,20 +627,25 @@ WAIT_TOP ───────────────────► TOP ◄─
 
 | Dòng | Code | Giải thích |
 |---|---|---|
-| 132 | `self.count = 0` | Số rep đã đếm |
-| 133 | `self.last_rep_time = self.partial_time = -1e9` | Thời điểm rep cuối và lần "chưa đủ sâu" cuối. `-1e9` = "rất lâu rồi", để lúc mới chạy không hiện thông báo |
-| 134 | `self.start_time = 0.0` | Thời điểm bắt đầu đi xuống |
-| 138 | `self.state = "WAIT_TOP"` | Trạng thái ban đầu |
-| 141–143 | `WAIT_TOP` → `TOP` | Phải đứng ở vị trí trên trước đã. Tránh việc vừa bật chương trình khi đang ngồi xổm, đứng lên lại bị đếm 1 |
-| 144–146 | `TOP` → `DOWN` | Xuống quá 35% → bắt đầu một rep, ghi lại thời điểm |
-| 148–149 | `DOWN` → `BOTTOM` | Xuống quá 75% → đủ sâu |
-| 150–151 | `DOWN` → `TOP` | Lên lại khi chưa đủ sâu → không đếm, ghi `partial_time` để hiện cảnh báo |
-| 152–156 | `BOTTOM` → `TOP` | Lên lại vị trí trên → **đếm +1**, nhưng chỉ khi rep kéo dài ≥ 0,4 giây |
-| 158–159 | `is_active` | Đang tập (đang ở DOWN/BOTTOM, hoặc vừa xong rep trong 3 giây) → dùng để hiện nhãn "SQUAT"/"PUSH-UP" |
+| 160 | `self.count = 0` | Số rep đã đếm |
+| 161 | `self.last_rep_time = self.partial_time = self.end_time = -1e9` | Thời điểm rep cuối, lần "chưa đủ sâu" cuối, và lần cuối trở về đỉnh. `-1e9` = "rất lâu rồi", để lúc mới chạy không hiện thông báo |
+| 162 | `self.start_time = 0.0` | Thời điểm bắt đầu đi xuống |
+| 166 | `self.state = "WAIT_TOP"` | Trạng thái ban đầu |
+| 170–172 | `WAIT_TOP` → `TOP` | Phải đứng ở vị trí trên trước đã. Tránh việc vừa bật chương trình khi đang ngồi xổm, đứng lên lại bị đếm 1 |
+| 173–175 | `TOP` → `DOWN` | Xuống quá 35% → bắt đầu một rep, ghi lại thời điểm |
+| 177–178 | `DOWN` → `BOTTOM` | Xuống quá 75% → đủ sâu |
+| 179–180 | `DOWN` → `TOP` | Lên lại khi chưa đủ sâu → không đếm, ghi `partial_time` để hiện cảnh báo |
+| 181–187 | `BOTTOM` → `TOP` | Lên lại vị trí trên → **đếm +1**, nhưng chỉ khi rep kéo dài ≥ 0,4 giây |
+| 189–190 | `in_rep` | Đang dở một rep (ở DOWN hoặc BOTTOM) |
+| 192–193 | `is_active` | Đang tập (đang ở DOWN/BOTTOM, hoặc vừa xong rep trong 3 giây) → dùng để hiện nhãn "SQUAT"/"PUSH-UP" |
 
 **Vì sao có khoảng trống giữa 0.20 và 0.35?** Nếu chỉ dùng một ngưỡng (ví dụ 0.3), khi `progress` dao động quanh 0.3 do rung (0.29, 0.31, 0.29…), trạng thái sẽ đổi qua đổi lại liên tục. Hai ngưỡng tách nhau tạo ra **vùng đệm** chống nhiễu. Kỹ thuật này gọi là **hysteresis (trễ)**, và được dùng lại ở phần quyết định tư thế.
 
-### C11. Các "hộp dữ liệu" `Pose` và `Metrics` (dòng 162–179)
+**`TwoSideCounter` (dòng 196–226)** — dùng cho nâng cao đùi. Nó chứa hai `RepCounter`, một cho chân trái, một cho chân phải, và cộng số rep lại. Vì sao không dùng một bộ đếm chung? Khi chạy nhanh, chân này vừa hạ thì chân kia đã lên, nên một bộ đếm chung có thể không bao giờ thấy lúc "về đỉnh". `@property` cho phép viết `counter.count` thay vì `counter.count()`, để dùng giống hệt `RepCounter`.
+
+**Thời gian nghỉ tối thiểu (dòng 183–187)** — khi một rep kết thúc, chương trình xem trước đó đã nghỉ đủ `min_rest` giây chưa. Nếu chưa, đây thật ra vẫn là lần nâng cũ bị vài khung hình hỏng cắt làm đôi, nên không cộng thêm. Squat và push-up để `min_rest = 0`, tức là không dùng.
+
+### C11. Các "hộp dữ liệu" `Pose` và `Metrics` (dòng 229–250)
 
 `@dataclass` tạo lớp chỉ để **gom dữ liệu lại cho gọn**, giống một tờ phiếu có nhiều ô. Phần `: np.ndarray`, `: float` là **chú thích kiểu** (cho người đọc biết ô đó chứa gì), Python không bắt buộc.
 
@@ -645,11 +667,15 @@ WAIT_TOP ───────────────────► TOP ◄─
 | `elbow` | Góc khuỷu tay (độ) |
 | `torso` | Độ nghiêng thân: 0° = đứng thẳng, 90° = nằm ngang |
 | `plank_score` | Điểm 0..1: tư thế giống chống đẩy đến mức nào |
-| `hip_height` | Khoảng cách dọc từ hông xuống cổ chân (pixel) |
-| `arm_gap` | Khoảng cách dọc từ vai xuống cổ tay (pixel) |
+| `floor_score` | Điểm 0..1: giống nằm ngửa / ngồi trên sàn, co gối đến mức nào |
+| `jack` | Mức dang tay chân, 0..1 |
+| `thighs` | Mức nâng đùi (trái, phải), mỗi bên 0..1 |
+| `hip_height` | Khoảng cách dọc từ hông xuống chân trụ (mét) |
+| `arm_gap` | Khoảng cách dọc từ vai xuống cổ tay (mét) |
+| `knees_visible` | Có thấy ít nhất một đầu gối không |
 | `legs_visible` | Có thấy chân (gối + cổ chân) không |
 
-### C12. `mean_point` và `fused_angle` (dòng 182–194)
+### C12. `mean_point` và `fused_angle` (dòng 253–265)
 
 **`mean_point(points, a, b)`** — trung điểm của hai điểm `a` và `b`. Ví dụ `mean_point(world, L_SHOULDER, R_SHOULDER)` = điểm giữa hai vai.
 
@@ -657,12 +683,12 @@ WAIT_TOP ───────────────────► TOP ◄─
 
 | Dòng | Code | Giải thích |
 |---|---|---|
-| 189 | `for a, b, c in joints:` | Lặp qua bên trái và bên phải |
-| 190 | `angle_2d = joint_angle(pose.image[...])` | Góc đo trên ảnh phẳng |
-| 191 | `angle_3d = joint_angle(pose.world[...])` | Góc đo trong không gian 3D |
-| 192 | `side_weight * angle_2d + (1 - side_weight) * angle_3d` | **Trộn**: đứng ngang (`side_weight = 1`) → dùng 100% góc 2D. Chính diện (`0`) → 100% góc 3D. Đứng chéo → pha trộn |
-| 193 | `min(vis[a], vis[b], vis[c]) ** 2 + 1e-3` | Trọng số của bên này = (độ tin cậy thấp nhất trong 3 điểm)². Bình phương để bên bị che (tin cậy thấp) gần như không ảnh hưởng. `+ 1e-3` để trọng số không bằng 0 |
-| 194 | `np.average(angles, weights=weights)` | Trung bình có trọng số của bên trái và bên phải |
+| 260 | `for a, b, c in joints:` | Lặp qua bên trái và bên phải |
+| 261 | `angle_2d = joint_angle(pose.image[...])` | Góc đo trên ảnh phẳng |
+| 262 | `angle_3d = joint_angle(pose.world[...])` | Góc đo trong không gian 3D |
+| 263 | `side_weight * angle_2d + (1 - side_weight) * angle_3d` | **Trộn**: đứng ngang (`side_weight = 1`) → dùng 100% góc 2D. Chính diện (`0`) → 100% góc 3D. Đứng chéo → pha trộn |
+| 264 | `min(vis[a], vis[b], vis[c]) ** 2 + 1e-3` | Trọng số của bên này = (độ tin cậy thấp nhất trong 3 điểm)². Bình phương để bên bị che (tin cậy thấp) gần như không ảnh hưởng. `+ 1e-3` để trọng số không bằng 0 |
+| 265 | `np.average(angles, weights=weights)` | Trung bình có trọng số của bên trái và bên phải |
 
 **Tại sao lại trộn?**
 - Góc **2D** rất chính xác khi bạn **đứng ngang**, vì chuyển động nằm trong mặt phẳng ảnh. Nhưng khi bạn **quay mặt vào camera**, đùi chĩa về phía camera nên trên ảnh trông bị "co ngắn", góc đo sai.
@@ -670,11 +696,18 @@ WAIT_TOP ───────────────────► TOP ◄─
 
 → Dùng cái nào đáng tin hơn tùy hướng đứng.
 
-### C13. `compute_metrics` (dòng 197–233): tính tất cả chỉ số
+**`legs_swapped(raw, last_raw, smooth, dt)` (dòng 268–273)** — trả lời câu hỏi "MediaPipe có vừa gọi nhầm chân trái thành chân phải không?". Hình dung bạn theo dõi hai người giống hệt nhau: nếu trong chớp mắt cả hai "nhảy" sang đúng chỗ của nhau thì gần như chắc chắn là bạn gọi nhầm tên, chứ không ai chạy nhanh thế. Hàm kiểm tra đúng hai điều đó: cả hai chân nhảy nhanh hơn `SWAP_SPEED`, **và** nếu đổi tên lại thì khớp vị trí cũ hơn gấp đôi.
+
+**`pixels_per_meter(image, world)` (dòng 276–281)** — một mét trên cơ thể ứng với bao nhiêu pixel trên ảnh:
+
+- Đo độ phân tán của các điểm từ vai trở xuống, một lần trên ảnh (pixel), một lần trong tọa độ 3D (mét), rồi chia cho nhau.
+- Vì sao cần? Khi bạn **lùi ra xa**, người trên ảnh nhỏ lại nên khoảng cách hông → cổ chân tính bằng pixel cũng ngắn lại, trông y như đang squat. Chia cho số pixel mỗi mét thì khoảng cách trở về đơn vị mét và không đổi khi bạn đi lại.
+
+### C13. `compute_metrics` (dòng 284–339): tính tất cả chỉ số
 
 Đây là phần "hình học" chính. Chia thành 5 khối.
 
-**Khối 1: Bạn đang quay hướng nào? (dòng 200–202)**
+**Khối 1: Bạn đang quay hướng nào? (dòng 287–289)**
 
 ```python
 across = (world[R_SHOULDER] - world[L_SHOULDER]) + (world[R_HIP] - world[L_HIP])
@@ -687,16 +720,16 @@ side_weight = ramp(yaw, 30.0, 60.0)
 - Nếu bạn đứng ngang, vector này chĩa vào trong/ra ngoài camera (trục `z`) → `yaw ≈ 90°`.
 - `side_weight = ramp(yaw, 30, 60)`: dưới 30° coi như chính diện (0), trên 60° coi như đứng ngang (1), ở giữa thì chuyển dần.
 
-**Khối 2: Góc ba khớp (dòng 204–206)** — góc gối, khuỷu, hông theo `fused_angle`.
+**Khối 2: Góc ba khớp (dòng 291–293)** — góc gối, khuỷu, hông theo `fused_angle`.
 
-**Khối 3: Thân người nghiêng bao nhiêu? (dòng 208–212)**
+**Khối 3: Thân người nghiêng bao nhiêu? (dòng 295–299)**
 
 - `torso_3d`, `torso_2d`: vector từ **giữa hông** lên **giữa vai**.
 - `tilt_3d`: góc giữa vector thân với trục thẳng đứng `y` trong 3D. Công thức `arccos(|thành_phần_dọc| / độ_dài)`.
 - `tilt_2d`: góc nghiêng trên ảnh, `arctan2(|dx|, |dy|)`. Thân thẳng đứng thì `dx ≈ 0` → 0°. Thân nằm ngang thì `dy ≈ 0` → 90°.
 - `torso`: trộn 2D/3D như trên. **0° = đứng thẳng, 90° = nằm ngang.**
 
-**Khối 4: Đo đạc trên ảnh (dòng 214–220)**
+**Khối 4: Đo đạc trên ảnh (dòng 301–307)**
 
 | Biến | Ý nghĩa |
 |---|---|
@@ -705,7 +738,7 @@ side_weight = ramp(yaw, 30.0, 60.0)
 | `shoulder_px` | Bề rộng vai tính bằng pixel |
 | `scale` | "Thước đo kích thước người" = max(bề rộng vai, chiều dài thân). Chia cho `scale` để kết quả **không phụ thuộc** việc bạn đứng gần hay xa camera |
 
-**Khối 5: Điểm plank (dòng 222–226)** — trả lời câu hỏi "người này có đang ở tư thế chống đẩy không?" bằng 4 dấu hiệu, mỗi dấu hiệu là số 0..1:
+**Khối 5: Điểm plank (dòng 309–313)** — trả lời câu hỏi "người này có đang ở tư thế chống đẩy không?" bằng 4 dấu hiệu, mỗi dấu hiệu là số 0..1:
 
 | Dấu hiệu | Công thức | Bằng 1 khi |
 |---|---|---|
@@ -721,126 +754,142 @@ plank_score = (0.40 * torso_flat + 0.25 * hands_on_floor + 0.35 * body_flat) * (
 - Ba dấu hiệu đầu được **cộng có trọng số** (40% + 25% + 35% = 100%).
 - Rồi **nhân** với hệ số từ 0.4 đến 1.0 theo `body_line`. Người gập hông (ví dụ cúi người nhặt đồ) bị giảm điểm mạnh, tránh nhầm với chống đẩy.
 
-**Khối 6: Có thấy chân không? (dòng 228–231)** — đúng nếu **ít nhất một bên** có gối và cổ chân với độ tin cậy ≥ 0.35, và gối nằm trong khung hình. Squat bắt buộc phải thấy chân.
+**Khối 6: Có thấy chân không? (dòng 315–318)** — `legs_visible` đúng nếu **ít nhất một bên** có gối và cổ chân với độ tin cậy ≥ 0.35, và gối nằm trong khung hình. Squat bắt buộc phải thấy chân thì mới bắt đầu đếm. `any(knees)` chỉ cần thấy gối, dùng để theo dõi nốt một rep đang dở. Dòng 318 tính `unit`, số pixel mỗi mét.
 
-**Dòng 232–233** — đóng gói tất cả vào `Metrics` và trả về. `hip_height = ankle_y − hip_y` (squat → nhỏ lại), `arm_gap = hand_y − shoulder_y` (push-up hạ người → vai gần tay hơn → nhỏ lại).
+**Dòng 338–339** — đóng gói tất cả vào `Metrics` và trả về. `hip_height = (foot_y − hip_y) / unit` (squat → nhỏ lại), `arm_gap = (hand_y − shoulder_y) / unit` (push-up hạ người → vai gần tay hơn → nhỏ lại). Dùng `foot_y` (chân trụ) chứ không dùng trung bình hai cổ chân, vì khi nhấc một chân lên thì trung bình bị kéo lên theo, trông như hông vừa hạ xuống.
 
-### C14. Lớp `ExerciseAnalyzer` (dòng 236–328): bộ não của chương trình
+**Khối 7: Số đo cho ba động tác còn lại (dòng 321–336)**
 
-**`__init__` (dòng 239–248)** — tạo các bộ phận:
+- `level` là độ cao của cả 33 điểm **so với hông**, tính bằng mét: số dương là cao hơn hông, số âm là thấp hơn. Cũng trộn 2D và 3D như góc khớp.
+- `floor_score`: hai gối cao hơn hông **nhân** với hông gần ngang mức bàn chân. Nhân nghĩa là thiếu một trong hai thì điểm bằng 0.
+- `jack`: **trung bình** của tay và chân. Chỉ giơ tay mà không dang chân thì tối đa được 0.5, chưa tới mức đáy 0.75 nên không đếm.
+- `thighs`: so hai đùi với nhau. Squat nâng cả hai đùi như nhau nên hiệu bằng 0. Lấy **giá trị nhỏ hơn** (`min`) giữa độ nâng đùi và độ nhấc bàn chân, nên chùng chân (bàn chân vẫn chạm sàn) không bị tính.
+
+### C14. Lớp `ExerciseAnalyzer` (dòng 342–459): bộ não của chương trình
+
+**`__init__` (dòng 345–352)** — tạo các bộ phận:
 
 | Thuộc tính | Là gì |
 |---|---|
 | `self.filter` | Bộ lọc làm mượt |
-| `self.squat`, `self.pushup` | Hai bộ đếm rep riêng |
+| `self.counters` | Từ điển: mỗi động tác một bộ đếm rep riêng |
 | `self.hip_top`, `self.arm_top` | Hai bộ nhớ đỉnh (cho squat và push-up) |
 | `self.pose`, `self.metrics` | Dữ liệu khung hình gần nhất |
-| `self.plank_avg` | Điểm plank đã làm mượt theo thời gian |
-| `self.posture` | Tư thế hiện tại: `"UNKNOWN"`, `"UPRIGHT"`, `"PLANK"` |
-| `self.progress` | Độ sâu hiện tại 0..1 |
+| `self.last_raw` | Tọa độ chưa làm mượt của khung trước, để phát hiện đổi nhầm chân |
+| `self.plank_avg`, `self.floor_avg` | Điểm plank và điểm nằm sàn đã làm mượt theo thời gian |
+| `self.posture` | Tư thế hiện tại: `"UNKNOWN"`, `"UPRIGHT"`, `"PLANK"`, `"FLOOR"` |
 | `self.last_seen` | Lần cuối thấy người |
 | `self.tracking_lost` | Có đang mất dấu người không |
 
-**`reset_counts` (dòng 250–251)** — khi bấm R: tạo bộ đếm mới (về 0).
+**`reset_counts` (dòng 355–358)** — khi bấm R: tạo bộ đếm mới (về 0).
 
-**`_extract_pose` (dòng 253–260)** — lấy dữ liệu từ kết quả MediaPipe:
+**`counts`, `summary`, `current`, `progress` (dòng 360–374)** — các hàm để phần hiển thị hỏi kết quả: số rep từng động tác, dòng chữ tổng kết, động tác đang tập, và độ sâu của động tác đó.
 
-- Dòng 254–257: tạo mảng `raw` kích thước 33 × 5. Mỗi hàng là `[x_ảnh, y_ảnh, x_3D, y_3D, z_3D]`. `zip(...)` ghép từng điểm 2D với điểm 3D tương ứng.
+**`_extract_pose` (dòng 376–386)** — lấy dữ liệu từ kết quả MediaPipe:
+
+- Dòng 377–380: tạo mảng `raw` kích thước 33 × 5. Mỗi hàng là `[x_ảnh, y_ảnh, x_3D, y_3D, z_3D]`. `zip(...)` ghép từng điểm 2D với điểm 3D tương ứng.
   - Vì sao `x * width / height`? Tọa độ `x` và `y` chuẩn hóa theo chiều rộng và chiều cao **khác nhau** (ảnh 1280 × 720 thì 1 đơn vị x = 1280 px còn 1 đơn vị y = 720 px). Nhân `x` với tỷ lệ khung hình để cả `x` và `y` cùng đơn vị "chiều cao ảnh", giúp bộ lọc xử lý đều hai trục.
-- Dòng 258: làm mượt toàn bộ.
-- Dòng 259: độ tin cậy = min(visibility, presence).
-- Dòng 260: `smooth[:, :2] * height` → đổi 2 cột đầu ra pixel; `smooth[:, 2:]` → 3 cột sau là tọa độ 3D. `.copy()` tạo bản sao riêng để lần lọc sau không ghi đè.
+- Dòng 381: độ tin cậy = min(visibility, presence).
+- Dòng 382–384: nếu hai chân bị gọi nhầm tên thì đổi lại, rồi nhớ khung này để so với khung sau. Phải làm **trước** khi làm mượt, nếu không bộ lọc sẽ trộn hai chân vào nhau.
+- Dòng 385: làm mượt toàn bộ.
+- Dòng 386: `smooth[:, :2] * height` → đổi 2 cột đầu ra pixel; `smooth[:, 2:]` → 3 cột sau là tọa độ 3D. `.copy()` tạo bản sao riêng để lần lọc sau không ghi đè.
 
-**`_update_posture` (dòng 262–278)** — quyết định tư thế:
+**`_update_posture` (dòng 388–410)** — quyết định tư thế:
 
-- Dòng 263–267: làm mượt `plank_score` theo thời gian, `alpha = 1 − e^(−dt/τ)` với `τ = 0.25` giây. Công thức này cho kết quả như nhau dù FPS cao hay thấp. Nghĩa là: điểm plank phải **duy trì** khoảng 0,25 giây trở lên mới làm đổi tư thế, một khung hình nhiễu không đủ.
-- Dòng 270–273: **hysteresis** giống phần đếm rep:
+- Dòng 389–394: làm mượt `plank_score` và `floor_score` theo thời gian, `alpha = 1 − e^(−dt/τ)` với `τ = 0.25` giây. Công thức này cho kết quả như nhau dù FPS cao hay thấp. Nghĩa là: điểm plank phải **duy trì** khoảng 0,25 giây trở lên mới làm đổi tư thế, một khung hình nhiễu không đủ.
+- Dòng 397–405: **hysteresis** giống phần đếm rep:
+  - xét `FLOOR` trước: vào khi `floor_avg ≥ 0.50`, ra khi xuống dưới 0.30. Phải xét trước vì nằm ngửa cũng có thân nằm ngang giống plank;
   - `plank_avg ≥ 0.50` → `PLANK`;
   - `plank_avg ≤ 0.30`, hoặc trước đó không phải PLANK → `UPRIGHT` (nếu thấy chân) hoặc `UNKNOWN`;
   - Ở giữa 0.30 và 0.50 mà đang PLANK → **giữ nguyên** PLANK.
-- Dòng 274–278: nếu tư thế vừa thay đổi → đặt lại máy trạng thái và bộ nhớ đỉnh (bắt đầu lại từ đầu với tư thế mới). Số rep đã đếm **không** bị xóa.
+  - Dòng 403–405: đang dở một rep squat hoặc nâng đùi mà cổ chân ra khỏi khung hình thì vẫn giữ `UPRIGHT`, miễn là còn thấy gối. Nếu không có dòng này, rep đang tập sẽ bị xóa.
+- Dòng 406–410: nếu tư thế vừa thay đổi → đặt lại mọi máy trạng thái và bộ nhớ đỉnh (bắt đầu lại từ đầu với tư thế mới). Số rep đã đếm **không** bị xóa.
 
-**`_update_reps` (dòng 280–298)** — tính độ sâu và đếm:
+**`_update_reps` (dòng 412–433)** — tính độ sâu và đếm:
 
-- Dòng 281: `angle_weight = 0.5 + 0.3 * side_weight`. Độ sâu được tính từ **hai nguồn**: góc khớp và độ tụt. Khi đứng ngang thì tin góc nhiều hơn (80%), khi chính diện thì chia đôi (50/50).
-- Dòng 282–285: nếu điểm plank tức thời mâu thuẫn với tư thế (ví dụ đang UPRIGHT mà điểm plank đã lên cao, tức là đang chuyển sang nằm) → **tạm không đếm** khung này.
-- Dòng 286–289: tư thế đứng → squat: dùng góc gối + độ tụt của hông.
-- Dòng 290–293: tư thế chống đẩy → push-up: dùng góc khuỷu + độ giảm khoảng cách vai–tay.
-- Dòng 294–296: tư thế không rõ → độ sâu = 0, không đếm.
-- Dòng 297: `progress = angle_weight × theo_góc + (1 − angle_weight) × theo_độ_tụt`.
-- Dòng 298: đưa vào máy trạng thái.
+- Dòng 413: `angle_weight = 0.5 + 0.3 * side_weight`. Độ sâu được tính từ **hai nguồn**: góc khớp và độ tụt. Khi đứng ngang thì tin góc nhiều hơn (80%), khi chính diện thì chia đôi (50/50).
+- Dòng 414–417: nếu điểm plank tức thời mâu thuẫn với tư thế (ví dụ đang UPRIGHT mà điểm plank đã lên cao, tức là đang chuyển sang nằm) → **tạm không đếm** khung này.
+- Dòng 418–423: tư thế đứng → theo dõi **cùng lúc** squat, nhảy dang tay chân và nâng cao đùi. Squat dùng góc gối + độ tụt của hông. Dòng 421 giới hạn điểm góc gối không vượt quá độ tụt + 0.5: khi bạn **nâng cao đùi**, gối gập sâu nhưng hông không hạ, nên không được tính là squat.
+- Dòng 424–427: tư thế chống đẩy → push-up: dùng góc khuỷu + độ giảm khoảng cách vai–tay.
+- Dòng 428–429: trên sàn → gập bụng: chỉ cần độ nghiêng thân.
+- Dòng 430–431: tư thế không rõ → không đếm.
+- Squat và push-up trộn hai nguồn: `progress = angle_weight × theo_góc + (1 − angle_weight) × theo_độ_tụt`.
+- Dòng 432–433: đưa từng giá trị vào máy trạng thái của động tác tương ứng.
+- Dòng 434–435: đang nhấc một chân lên cao thì không thể là squat → đặt lại bộ đếm squat.
 
-**`update` (dòng 300–315)** — được gọi **mỗi khung hình**:
+**`update` (dòng 437–451)** — được gọi **mỗi khung hình**:
 
-- Dòng 301–308: **không thấy người**:
+- Dòng 438–444: **không thấy người**:
   - đánh dấu `tracking_lost = True`;
   - nếu mất quá 1,5 giây → xóa hết (về `UNKNOWN`, đặt lại bộ lọc);
   - nếu chưa quá 1,5 giây → **giữ nguyên khung xương cũ** (để không chớp tắt khi bạn xoay người).
-- Dòng 309–315: **thấy người** → chạy lần lượt: lấy điểm → tính chỉ số → quyết định tư thế → đếm.
+- Dòng 445–451: **thấy người** → chạy lần lượt: lấy điểm → tính chỉ số → quyết định tư thế → đếm.
 
-**`label` (dòng 317–328)** — chọn chữ và màu hiển thị:
+**`label` (dòng 453–459)** — chọn chữ và màu hiển thị:
 
 | Điều kiện | Nhãn | Màu |
 |---|---|---|
 | Chưa thấy ai | `NO PERSON` | Đỏ |
 | PLANK + đang tập | `PUSH-UP` | Xanh lá |
 | PLANK + chưa tập | `PLANK - READY` | Vàng |
-| UPRIGHT + đang tập | `SQUAT` | Xanh lá |
+| UPRIGHT + đang tập | `SQUAT`, `JUMPING JACK` hoặc `HIGH KNEES` | Xanh lá |
 | UPRIGHT + chưa tập | `STANDING - READY` | Vàng |
+| FLOOR + đang tập | `SIT-UP` | Xanh lá |
+| FLOOR + chưa tập | `ON FLOOR - READY` | Vàng |
 | Không thấy chân | `NEED FULL BODY` | Cam |
 
-### C15. Vẽ: `draw_skeleton` và `draw_hud` (dòng 331–394)
+### C15. Vẽ: `draw_skeleton` và `draw_hud` (dòng 462–528)
 
 **`draw_skeleton`** — vẽ khung xương:
 
-- Dòng 333: `size = max(1, round(ui_scale(frame)))`. Ảnh càng lớn, nét vẽ càng dày, để nhìn đều nhau ở mọi độ phân giải (xem `ui_scale` bên dưới).
-- Dòng 334: đổi tọa độ thành số nguyên (pixel).
-- Dòng 336–337: hàm con `shade`: điểm tin cậy dưới 0.5 thì màu **tối đi còn 55%**. Điểm đó vẫn được vẽ (không bao giờ ẩn), chỉ mờ hơn.
-- Dòng 339–348: vẽ 35 đường:
+- Dòng 464: `size = max(1, round(ui_scale(frame)))`. Ảnh càng lớn, nét vẽ càng dày, để nhìn đều nhau ở mọi độ phân giải (xem `ui_scale` bên dưới).
+- Dòng 465: đổi tọa độ thành số nguyên (pixel).
+- Dòng 467–468: hàm con `shade`: điểm tin cậy dưới 0.5 thì màu **tối đi còn 55%**. Điểm đó vẫn được vẽ (không bao giờ ẩn), chỉ mờ hơn.
+- Dòng 470–479: vẽ 35 đường:
   - cả hai đầu bên trái → **cam** `(0, 140, 255)`;
   - cả hai đầu bên phải → **xanh dương nhạt** `(255, 180, 0)`;
   - nối giữa hai bên (vai–vai, hông–hông, đầu) → **trắng**;
   - tin cậy cao: dày `3 × size`, thấp: dày `2 × size`.
-- Dòng 350–352: vẽ 33 chấm: chấm đỏ tô kín, viền trắng dày 1.
+- Dòng 481–483: vẽ 33 chấm: chấm đỏ tô kín, viền trắng dày 1.
 
 **`draw_hud`** — vẽ bảng thông tin (HUD = Head-Up Display) ở góc trên trái:
 
-- Dòng 357: `size = ui_scale(frame)`, hệ số co giãn.
-- Dòng 358–361: vẽ **khung đen trong suốt**: chép ảnh ra `overlay`, tô hình chữ nhật đen lên bản chép, rồi `cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)` trộn 55% bản đen với 45% ảnh gốc → nền đen mờ, vẫn thấy hình phía sau.
-- Dòng 363–366: hàm con `text(nội_dung, hàng, cỡ, màu, độ_đậm)` để viết chữ gọn hơn.
-- Dòng 373: phân loại hướng nhìn: `yaw < 30` → `FRONT`, `< 60` → `OBLIQUE` (chéo), còn lại → `SIDE`.
-- Dòng 377–388: viết lần lượt nhãn, hướng nhìn, số push-up, số squat, các góc, độ sâu, FPS.
-- Dòng 383–387: **thanh tiến trình**: khung trắng, phần xanh lá dài theo `progress`.
-- Dòng 390–394: dòng cảnh báo cuối: "Tracking lost" (đang mất dấu) hoặc "Not deep enough" (rep vừa rồi chưa đủ sâu, hiện trong 1,5 giây).
+- Dòng 488: `size = ui_scale(frame)`, hệ số co giãn.
+- Dòng 489–492: vẽ **khung đen trong suốt**: chép ảnh ra `overlay`, tô hình chữ nhật đen lên bản chép, rồi `cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)` trộn 55% bản đen với 45% ảnh gốc → nền đen mờ, vẫn thấy hình phía sau.
+- Dòng 494–497: hàm con `text(nội_dung, hàng, cỡ, màu, độ_đậm, cột)` để viết chữ gọn hơn.
+- Dòng 504: phân loại hướng nhìn: `yaw < 30` → `FRONT`, `< 60` → `OBLIQUE` (chéo), còn lại → `SIDE`.
+- Dòng 508–522: viết lần lượt nhãn, hướng nhìn, số rep của 5 động tác (động tác đang tập có màu xanh lá), các góc, độ sâu, FPS.
+- Dòng 514–521: **thanh tiến trình**: khung trắng, phần xanh lá dài theo `progress`.
+- Dòng 524–528: dòng cảnh báo cuối: "Tracking lost" (đang mất dấu) hoặc "Not deep enough" (rep squat, push-up hoặc gập bụng vừa rồi chưa đủ sâu, hiện trong 1,5 giây).
 
-**`ui_scale`** (dòng 397–400) — hệ số co giãn chung cho chữ và nét vẽ: `min(chiều_cao / 720, chiều_rộng / 960)`. Với ảnh nằm ngang (webcam, phần lớn video) kết quả giống hệt `chiều_cao / 720`. Với video **quay dọc** bằng điện thoại (ví dụ 720 × 1280), nếu chỉ tính theo chiều cao thì bảng thông tin to gần kín bề ngang; lấy thêm chiều rộng vào giúp chữ nhỏ lại vừa khung.
+**`ui_scale`** (dòng 531–534) — hệ số co giãn chung cho chữ và nét vẽ: `min(chiều_cao / 720, chiều_rộng / 960)`. Với ảnh nằm ngang (webcam, phần lớn video) kết quả giống hệt `chiều_cao / 720`. Với video **quay dọc** bằng điện thoại (ví dụ 720 × 1280), nếu chỉ tính theo chiều cao thì bảng thông tin to gần kín bề ngang; lấy thêm chiều rộng vào giúp chữ nhỏ lại vừa khung.
 
-**`draw_video_bar`** (dòng 403–436) — chỉ dùng trong chế độ video, vẽ một thanh ở đáy khung hình:
+**`draw_video_bar`** (dòng 537–570) — chỉ dùng trong chế độ video, vẽ một thanh ở đáy khung hình:
 
-- Dòng 407–409: nền đen trong suốt, cùng cách làm với bảng thông tin.
-- Dòng 411–412: hàm con `clock` đổi số giây thành `phút:giây`, ví dụ `75` → `01:15`.
-- Dòng 414–419: chữ trạng thái bên phải: `END` (hết video, màu vàng), `PAUSED` (đang tạm dừng, màu vàng), hoặc nhắc phím tắt khi đang phát.
-- Dòng 420–422: chữ bên trái: thời gian đã phát / tổng thời lượng = `số_khung / FPS`.
-- Dòng 431–436: thanh tiến độ nằm giữa hai dòng chữ: vạch xám là cả video, phần xanh lá là đoạn đã phát.
+- Dòng 541–543: nền đen trong suốt, cùng cách làm với bảng thông tin.
+- Dòng 545–546: hàm con `clock` đổi số giây thành `phút:giây`, ví dụ `75` → `01:15`.
+- Dòng 548–553: chữ trạng thái bên phải: `END` (hết video, màu vàng), `PAUSED` (đang tạm dừng, màu vàng), hoặc nhắc phím tắt khi đang phát.
+- Dòng 554–556: chữ bên trái: thời gian đã phát / tổng thời lượng = `số_khung / FPS`.
+- Dòng 565–570: thanh tiến độ nằm giữa hai dòng chữ: vạch xám là cả video, phần xanh lá là đoạn đã phát.
 
-**`pick_video_file`** (dòng 439–454) — mở hộp thoại chọn file của Windows bằng thư viện `tkinter` (có sẵn trong Python). `import` nằm **bên trong** hàm để chạy webcam không cần đến thư viện này. `root.withdraw()` giấu cửa sổ trống của `tkinter`, chỉ hiện hộp thoại. Bấm Cancel thì trả về chuỗi rỗng `""`.
+**`pick_video_file`** (dòng 573–588) — mở hộp thoại chọn file của Windows bằng thư viện `tkinter` (có sẵn trong Python). `import` nằm **bên trong** hàm để chạy webcam không cần đến thư viện này. `root.withdraw()` giấu cửa sổ trống của `tkinter`, chỉ hiện hộp thoại. Bấm Cancel thì trả về chuỗi rỗng `""`.
 
-### C16. Hàm chuẩn bị (dòng 457–487)
+### C16. Hàm chuẩn bị (dòng 591–621)
 
 **`ensure_model`** — có file mô hình rồi thì thôi, chưa có thì tải về.
 
 **`open_source(source)`** — mở nguồn hình ảnh:
 - `source.isdigit()`: nếu là chữ số (`"0"`, `"1"`) → webcam; nếu không → đường dẫn file video.
-- Dòng 469: trên Windows (`sys.platform == "win32"`) dùng `cv2.CAP_DSHOW` (DirectShow) để mở webcam nhanh hơn. Không được thì thử cách mặc định (dòng 470–471).
-- Dòng 472–473: yêu cầu độ phân giải 1280 × 720 (webcam không hỗ trợ thì nó tự chọn mức gần nhất).
-- Dòng 474: `BUFFERSIZE = 1`: chỉ giữ 1 khung trong bộ đệm, để luôn lấy **ảnh mới nhất**, giảm độ trễ.
+- Dòng 603: trên Windows (`sys.platform == "win32"`) dùng `cv2.CAP_DSHOW` (DirectShow) để mở webcam nhanh hơn. Không được thì thử cách mặc định (dòng 604–605).
+- Dòng 606–607: yêu cầu độ phân giải 1280 × 720 (webcam không hỗ trợ thì nó tự chọn mức gần nhất).
+- Dòng 608: `BUFFERSIZE = 1`: chỉ giữ 1 khung trong bộ đệm, để luôn lấy **ảnh mới nhất**, giảm độ trễ.
 - Trả về `(capture, True/False)`: `True` nghĩa là webcam.
 
 **`create_landmarker`** — giống cấu hình ở `pose_video.py`, nhưng 3 ngưỡng tin cậy hạ xuống **0.3** (thay vì 0.5). Lý do: tư thế chống đẩy hoặc đứng ngang khó nhận diện hơn; hạ ngưỡng giúp MediaPipe **không bỏ mất người** dễ dàng. Đổi lại có thể nhận nhầm nhiều hơn một chút.
 
-### C17. `main()` (dòng 490–606): vòng lặp chính
+### C17. `main()` (dòng 624–739): vòng lặp chính
 
-**Dòng 491–499** — tham số dòng lệnh:
+**Dòng 625–633** — tham số dòng lệnh:
 
 | Tham số | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -850,54 +899,54 @@ plank_score = (0.40 * torso_flat + 0.25 * hands_on_floor + 0.35 * body_flat) * (
 | `--model` | file cạnh code | Đường dẫn mô hình |
 | `--no-mirror` | tắt | `action="store_true"`: có gõ `--no-mirror` thì bằng `True`. Bật lên để **không** lật ảnh |
 
-**Dòng 501–509** — chọn nguồn hình: có `--video` thì dùng đường dẫn đó, hoặc hỏi bằng hộp thoại (bấm Cancel → báo lỗi `No video selected`). File không tồn tại hoặc `--speed` âm thì báo lỗi ngay, trước khi tải mô hình.
+**Dòng 635–643** — chọn nguồn hình: có `--video` thì dùng đường dẫn đó, hoặc hỏi bằng hộp thoại (bấm Cancel → báo lỗi `No video selected`). File không tồn tại hoặc `--speed` âm thì báo lỗi ngay, trước khi tải mô hình.
 
-**Dòng 511–514** — tải mô hình, lỗi mạng (`OSError`) thì báo lỗi.
+**Dòng 645–648** — tải mô hình, lỗi mạng (`OSError`) thì báo lỗi.
 
-**Dòng 516–523** — mở camera/video và lấy thông tin video:
+**Dòng 650–657** — mở camera/video và lấy thông tin video:
 
 - `video_fps`: số khung hình mỗi giây. Đọc ra giá trị lạ (0 hoặc trên 240) thì dùng 30.
 - `total_frames`: tổng số khung hình, dùng cho thanh tiến độ.
 - `frame_delay = 1 / (FPS × speed)`: mỗi khung hình cần hiện trên màn hình bao lâu. Ví dụ video 25 FPS, `speed = 1` → 0,04 giây (40 ms). Webcam thì bằng 0 vì webcam tự cho khung mới đúng nhịp.
 
-**Dòng 525–537** — tạo bộ phân tích, cửa sổ, các biến thời gian, và 3 biến mới cho chế độ video:
+**Dòng 659–671** — tạo bộ phân tích, cửa sổ, các biến thời gian, và 3 biến mới cho chế độ video:
 
 - `paused`, `ended`: đang tạm dừng? đã hết video?
 - `shown`: khung hình đã vẽ gần nhất. Khi tạm dừng hoặc hết video, chương trình không đọc khung mới mà hiển thị lại `shown`.
 - `time_offset`: khi phát lại video, thời gian video quay về 0, nhưng MediaPipe đòi dấu thời gian **luôn tăng**. Nên mỗi lần phát lại, cộng thêm thời lượng đã phát (+1 giây) vào `time_offset`.
 
-**Dòng 541–601** — vòng lặp, mỗi vòng một khung hình:
+**Dòng 675–734** — vòng lặp, mỗi vòng một khung hình:
 
 | Dòng | Việc làm |
 |---|---|
-| 542 | Ghi lại thời điểm bắt đầu vòng, để lát nữa tính còn phải chờ bao lâu |
-| 543–544 | Chỉ đọc khung hình mới khi **không** tạm dừng và **chưa** hết video |
-| 545–548 | Rút webcam thì dừng. Video không đọc được khung nào thì cũng dừng |
-| 549–551 | Hết video: **không thoát**, đặt `ended = True`, in số rep ra console |
-| 553–554 | `cv2.flip(frame, 1)`: lật ngang (số `1` = lật theo trục dọc) để như soi gương, chỉ với webcam |
-| 556–557 | Tính thời gian `t` (giây): webcam dùng **đồng hồ thật**, video dùng **số khung / FPS** |
-| 558–559 | Dấu thời gian mili giây (cộng `time_offset`), đảm bảo **luôn tăng** (MediaPipe yêu cầu), nếu trùng thì cộng thêm 1 |
-| 561–563 | Đổi màu → gói ảnh → chạy AI |
-| 565–566 | Đưa kết quả cho bộ não phân tích |
-| 568–569 | Tính FPS làm mượt: `0.9 × cũ + 0.1 × mới` |
-| 570–572 | Vẽ bảng thông tin, rồi vẽ khung xương (nếu có người) |
-| 573–574 | Tăng số khung, lưu khung đã vẽ vào `shown` |
-| 576–580 | Video: chép `shown` ra bản mới, vẽ thanh tiến độ lên bản chép (để khung gốc không bị vẽ chồng nhiều lần khi tạm dừng), rồi hiển thị |
-| 582–585 | Tính thời gian chờ `wait_ms`: đang phát thì chờ **phần còn lại** của `frame_delay` (xử lý mất 20 ms, cần 40 ms → chờ thêm 20 ms) để video chạy đúng tốc độ thật. Tạm dừng / hết video thì chờ 30 ms |
-| 586–588 | Đọc phím: `q` hoặc ESC (27), hoặc bấm nút X đóng cửa sổ (`getWindowProperty < 1`) → thoát |
-| 589–590 | Webcam: phím `r` → đặt lại bộ đếm |
-| 591–598 | Video: phím `r` → mở lại video từ đầu, tạo bộ phân tích mới (số rep về 0), bỏ trạng thái tạm dừng / hết video |
-| 599–601 | Video: phím Space (`ord(" ")`) → đảo trạng thái tạm dừng |
+| 676 | Ghi lại thời điểm bắt đầu vòng, để lát nữa tính còn phải chờ bao lâu |
+| 677–678 | Chỉ đọc khung hình mới khi **không** tạm dừng và **chưa** hết video |
+| 679–682 | Rút webcam thì dừng. Video không đọc được khung nào thì cũng dừng |
+| 683–684 | Hết video: **không thoát**, đặt `ended = True`, in số rep ra console |
+| 686–687 | `cv2.flip(frame, 1)`: lật ngang (số `1` = lật theo trục dọc) để như soi gương, chỉ với webcam |
+| 689–690 | Tính thời gian `t` (giây): webcam dùng **đồng hồ thật**, video dùng **số khung / FPS** |
+| 691–692 | Dấu thời gian mili giây (cộng `time_offset`), đảm bảo **luôn tăng** (MediaPipe yêu cầu), nếu trùng thì cộng thêm 1 |
+| 694–696 | Đổi màu → gói ảnh → chạy AI |
+| 698–699 | Đưa kết quả cho bộ não phân tích |
+| 701–702 | Tính FPS làm mượt: `0.9 × cũ + 0.1 × mới` |
+| 703–705 | Vẽ bảng thông tin, rồi vẽ khung xương (nếu có người) |
+| 706–707 | Tăng số khung, lưu khung đã vẽ vào `shown` |
+| 709–713 | Video: chép `shown` ra bản mới, vẽ thanh tiến độ lên bản chép (để khung gốc không bị vẽ chồng nhiều lần khi tạm dừng), rồi hiển thị |
+| 715–718 | Tính thời gian chờ `wait_ms`: đang phát thì chờ **phần còn lại** của `frame_delay` (xử lý mất 20 ms, cần 40 ms → chờ thêm 20 ms) để video chạy đúng tốc độ thật. Tạm dừng / hết video thì chờ 30 ms |
+| 719–721 | Đọc phím: `q` hoặc ESC (27), hoặc bấm nút X đóng cửa sổ (`getWindowProperty < 1`) → thoát |
+| 722–723 | Webcam: phím `r` → đặt lại bộ đếm |
+| 724–731 | Video: phím `r` → mở lại video từ đầu, tạo bộ phân tích mới (số rep về 0), bỏ trạng thái tạm dừng / hết video |
+| 732–734 | Video: phím Space (`ord(" ")`) → đảo trạng thái tạm dừng |
 
-**Dòng 602–604** — `finally`: luôn giải phóng camera và đóng cửa sổ, kể cả khi có lỗi.
+**Dòng 735–737** — `finally`: luôn giải phóng camera và đóng cửa sổ, kể cả khi có lỗi.
 
-**Dòng 606** — in tổng kết ra màn hình console.
+**Dòng 739** — in tổng kết ra màn hình console.
 
 ---
 
 ## Phần D. Bảng tra cứu thông số
 
-### D1. Thông số đếm động tác (`exercise_counter.py`, dòng 53–62)
+### D1. Thông số đếm động tác (`exercise_counter.py`, dòng 71–89)
 
 | Thông số | Mặc định | Ý nghĩa | Tăng lên → | Giảm xuống → |
 |---|---|---|---|---|
@@ -907,39 +956,50 @@ plank_score = (0.40 * torso_flat + 0.25 * hands_on_floor + 0.35 * body_flat) * (
 | `ELBOW_BOTTOM` | 100° | Góc khuỷu được coi là "hạ người đủ sâu" | Dễ đạt đáy hơn | Phải hạ sâu hơn |
 | `SQUAT_FULL_DROP` | 0.35 | Hông tụt bao nhiêu phần so với lúc đứng thì tính là đáy | Phải squat sâu hơn | Dễ hơn |
 | `PUSHUP_FULL_DROP` | 0.45 | Khoảng cách vai–tay giảm bao nhiêu phần thì tính là đáy | Phải hạ sâu hơn | Dễ hơn |
+| `JACK_ARMS` | -0.35, 0.25 m | Cổ tay so với vai: số đầu là buông tay, số sau là giơ qua đầu | Số sau lớn hơn → phải giơ cao hơn | Dễ hơn |
+| `JACK_LEGS` | 0.30, 0.60 m | Khoảng cách hai cổ chân: khép / dang | Số sau lớn hơn → phải dang rộng hơn | Dễ hơn |
+| `THIGH_LIFT` | 0.10, 0.50 | Chênh lệch độ nâng hai đùi (1 = đùi nằm ngang) | Số sau lớn hơn → phải nâng cao hơn | Dễ hơn |
+| `FOOT_LIFT` | 0.05, 0.25 m | Bàn chân phải nhấc cao hơn chân kia bao nhiêu | Phải nhấc cao hơn | Dễ nhầm với chùng chân |
+| `SITUP_TOP` | 70° | Thân nghiêng bao nhiêu thì coi là đã nằm | Phải nằm phẳng hơn | Dễ hơn |
+| `SITUP_BOTTOM` | 25° | Thân nghiêng bao nhiêu thì coi là đã ngồi dậy hẳn | **Dễ** hơn (gập nửa chừng cũng đếm) | Phải ngồi thẳng hơn |
 | `REP_TOP` | 0.20 | Độ sâu ≤ mức này = "đã về đỉnh" | Không cần lên hết cũng tính | Phải lên gần hết |
 | `REP_START` | 0.35 | Độ sâu ≥ mức này = "bắt đầu rep" | Phải xuống nhiều hơn mới tính là bắt đầu | Nhạy hơn |
 | `REP_BOTTOM` | 0.75 | Độ sâu ≥ mức này = "đã đủ sâu" | Khắt khe hơn | Dễ dãi hơn |
 | `MIN_REP_SECONDS` | 0.4 s | Rep ngắn hơn thời gian này bị bỏ qua | Lọc nhiễu tốt hơn, nhưng có thể bỏ sót rep nhanh | Đếm được rep rất nhanh, nhưng dễ đếm nhầm do rung |
+| `MIN_FAST_REP_SECONDS` | 0.12 s | Như trên, cho nhảy dang tay chân và nâng cao đùi | Bỏ sót khi tập nhanh | Dễ đếm nhầm do rung |
+| `MIN_REST_SECONDS` | 0.15 s | Cùng một chân nghỉ ngắn hơn mức này thì hai lần nâng gộp làm một | Nâng đùi nhanh có thể bị sót | Dễ đếm dư khi MediaPipe bị nhiễu |
+| `SWAP_SPEED` | 4.0 m/s | Hai chân nhanh hơn mức này thì xét đổi nhầm trái/phải | Dễ bỏ sót lỗi đổi nhầm | Có thể nhầm chuyển động thật thành lỗi |
 | `PLANK_ENTER` | 0.50 | `plank_avg` vượt mức này → chuyển sang PLANK | Khó vào PLANK hơn | Dễ vào hơn (dễ nhầm) |
 | `PLANK_EXIT` | 0.30 | `plank_avg` dưới mức này → thoát PLANK | Dễ thoát hơn | Khó thoát hơn |
+| `FLOOR_ENTER`, `FLOOR_EXIT` | 0.50, 0.30 | Giống hai dòng trên, cho tư thế trên sàn | Khó vào / dễ thoát | Dễ vào / khó thoát |
 | `POSTURE_TAU_SECONDS` | 0.25 s | Độ chậm khi đổi tư thế | Ổn định hơn nhưng phản ứng chậm | Nhanh nhưng dễ nhảy nhầm |
 | `HOLD_SECONDS` | 1.5 s | Giữ khung xương cũ bao lâu khi mất dấu | Giữ lâu hơn | Xóa sớm hơn |
-| `ACTIVE_LABEL_SECONDS` | 3.0 s | Giữ nhãn "SQUAT" / "PUSH-UP" bao lâu sau rep cuối | Nhãn hiện lâu hơn | Nhanh trở về "READY" |
+| `ACTIVE_LABEL_SECONDS` | 3.0 s | Giữ nhãn động tác bao lâu sau rep cuối | Nhãn hiện lâu hơn | Nhanh trở về "READY" |
 
-> Quy tắc: luôn giữ `REP_TOP < REP_START < REP_BOTTOM` và `PLANK_EXIT < PLANK_ENTER`. Nếu đảo ngược, máy trạng thái sẽ hoạt động sai.
+> Quy tắc: luôn giữ `REP_TOP < REP_START < REP_BOTTOM`, `PLANK_EXIT < PLANK_ENTER` và `FLOOR_EXIT < FLOOR_ENTER`. Nếu đảo ngược, máy trạng thái sẽ hoạt động sai.
 
 ### D2. Thông số bên trong các hàm
 
 | Thông số | Ở đâu | Giá trị | Ý nghĩa |
 |---|---|---|---|
-| `min_cutoff`, `beta`, `d_cutoff` | `OneEuroFilter` (dòng 80) | 1.5, 4.0, 1.0 | Độ mượt (xem C8) |
-| `DECAY_PER_SECOND` | `TopTracker` (dòng 108) | 0.02 | Đỉnh giảm 2%/giây |
-| `30.0, 60.0` | `side_weight` (dòng 202) | – | Dưới 30° = chính diện, trên 60° = đứng ngang |
-| `45.0, 65.0` | `torso_flat` (dòng 222) | – | Thân nghiêng từ 45° bắt đầu tính là nằm, 65° là nằm hẳn |
-| `0.6, 0.25` | `hands_on_floor` (dòng 223) | – | Ngưỡng chênh lệch độ cao tay–chân |
-| `2.2, 1.4` | `body_flat` (dòng 224) | – | Ngưỡng tỷ lệ chiều dọc thân / bề rộng vai |
-| `100.0, 130.0` | `body_line` (dòng 225) | – | Góc hông từ gập đến thẳng |
-| `0.40, 0.25, 0.35` | `plank_score` (dòng 226) | – | Trọng số của 3 dấu hiệu plank |
-| `0.4 + 0.6 × ...` | `plank_score` (dòng 226) | – | Người gập hông giữ lại tối thiểu 40% điểm |
-| `0.35` | `legs_visible` (dòng 229) | – | Độ tin cậy tối thiểu để coi là thấy chân |
-| `0.5 + 0.3 × side_weight` | `angle_weight` (dòng 281) | 0.5 → 0.8 | Tỷ lệ tin góc khớp so với độ tụt |
-| `0.5` | `shade` (dòng 337) | – | Dưới mức này điểm bị vẽ mờ |
-| `0.55` | `shade` (dòng 337) | – | Mức độ sáng còn lại của điểm mờ |
-| `0.55, 0.45` | `addWeighted` (dòng 361) | – | Độ đậm của nền đen bảng thông tin |
-| `1280, 720` | `open_source` (dòng 472–473) | – | Độ phân giải webcam yêu cầu |
-| `0.3` × 3 | `create_landmarker` (dòng 483–485) | – | Ngưỡng tin cậy của MediaPipe (xem B2) |
-| `0.9, 0.1` | Tính FPS (dòng 568) | – | Hệ số làm mượt con số FPS |
+| `min_cutoff`, `beta`, `d_cutoff` | `OneEuroFilter` (dòng 107) | 1.5, 4.0, 1.0 | Độ mượt (xem C8) |
+| `DECAY_PER_SECOND` | `TopTracker` (dòng 135) | 0.02 | Đỉnh giảm 2%/giây |
+| `30.0, 60.0` | `side_weight` (dòng 289) | – | Dưới 30° = chính diện, trên 60° = đứng ngang |
+| `45.0, 65.0` | `torso_flat` (dòng 309) | – | Thân nghiêng từ 45° bắt đầu tính là nằm, 65° là nằm hẳn |
+| `0.6, 0.25` | `hands_on_floor` (dòng 310) | – | Ngưỡng chênh lệch độ cao tay–chân |
+| `2.2, 1.4` | `body_flat` (dòng 311) | – | Ngưỡng tỷ lệ chiều dọc thân / bề rộng vai |
+| `100.0, 130.0` | `body_line` (dòng 312) | – | Góc hông từ gập đến thẳng |
+| `0.40, 0.25, 0.35` | `plank_score` (dòng 313) | – | Trọng số của 3 dấu hiệu plank |
+| `0.4 + 0.6 × ...` | `plank_score` (dòng 313) | – | Người gập hông giữ lại tối thiểu 40% điểm |
+| `0.35` | `knees`, `ankles` (dòng 315–316) | – | Độ tin cậy tối thiểu để coi là thấy gối, cổ chân |
+| `0.5` | `by_angle` của squat (dòng 421) | – | Góc gối được vượt độ tụt của hông tối đa bao nhiêu |
+| `0.5 + 0.3 × side_weight` | `angle_weight` (dòng 413) | 0.5 → 0.8 | Tỷ lệ tin góc khớp so với độ tụt |
+| `0.5` | `shade` (dòng 468) | – | Dưới mức này điểm bị vẽ mờ |
+| `0.55` | `shade` (dòng 468) | – | Mức độ sáng còn lại của điểm mờ |
+| `0.55, 0.45` | `addWeighted` (dòng 492) | – | Độ đậm của nền đen bảng thông tin |
+| `1280, 720` | `open_source` (dòng 606–607) | – | Độ phân giải webcam yêu cầu |
+| `0.3` × 3 | `create_landmarker` (dòng 617–619) | – | Ngưỡng tin cậy của MediaPipe (xem B2) |
+| `0.9, 0.1` | Tính FPS (dòng 701) | – | Hệ số làm mượt con số FPS |
 
 ### D3. Các số "kỹ thuật" thường gặp
 
@@ -961,12 +1021,12 @@ Cách học nhanh nhất là **sửa một con số, chạy lại và quan sát*
 
 1. **Đổi màu khung xương.** Trong [pose_video.py:45](pose_video.py:45), đổi `(255, 255, 0)` thành `(0, 255, 0)`. Chạy lại: khung xương thành màu gì? (Gợi ý: nhớ thứ tự BGR.)
 2. **Ngưỡng hiển thị điểm.** Chạy `python pose_video.py --input input.mp4 --visibility 0.9`. Có điểm nào bị biến mất không? Vì sao?
-3. **Squat dễ hơn.** Trong [exercise_counter.py:51](exercise_counter.py:51), đổi `KNEE_BOTTOM` từ `110.0` thành `130.0`. Squat nông thử: giờ có được đếm không?
+3. **Squat dễ hơn.** Trong [exercise_counter.py:69](exercise_counter.py:69), đổi `KNEE_BOTTOM` từ `110.0` thành `130.0`. Squat nông thử: giờ có được đếm không?
 4. **Quan sát góc.** Chạy `exercise_counter.py`, đứng ngang rồi quay mặt vào camera. Xem dòng `View:` trên màn hình đổi từ `SIDE` sang `FRONT` thế nào.
-5. **In thêm thông tin.** Thêm dòng sau vào cuối hàm `update` của `ExerciseAnalyzer` (sau dòng 313, cùng mức thụt lề với dòng 313):
+5. **In thêm thông tin.** Thêm dòng sau vào cuối hàm `update` của `ExerciseAnalyzer` (sau dòng 451, cùng mức thụt lề với dòng 451):
 
    ```python
-   print(f"posture={self.posture} plank={self.metrics.plank_score:.2f} progress={self.progress:.2f}")
+   print(f"posture={self.posture} plank={self.metrics.plank_score:.2f} progress={self.progress(t):.2f}")
    ```
 
    Chạy lại và xem các con số thay đổi thế nào khi bạn chuyển từ đứng sang chống đẩy.
